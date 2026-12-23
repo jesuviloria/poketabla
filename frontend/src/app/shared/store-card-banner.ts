@@ -13,9 +13,9 @@ import { Component, input, linkedSignal } from '@angular/core';
         <circle cx="56" cy="56" r="18" />
         <circle cx="56" cy="56" r="9" />
       </svg>
+      <div class="shade" aria-hidden="true"></div>
     }
-    <div class="shade" [class.custom]="image()" aria-hidden="true"></div>
-    <div class="heading">
+    <div class="heading" [class.custom]="image()">
       @if (!image()) { <span class="brand"><span aria-hidden="true"></span> PokeTabla</span> }
       <ng-content />
     </div>
@@ -34,8 +34,12 @@ import { Component, input, linkedSignal } from '@angular/core';
       color: #d8ecff; opacity: .22; stroke: currentColor; stroke-width: 4; transform: rotate(-22deg);
     }
     .shade { position: absolute; inset: 0; background: linear-gradient(0deg, #071226ed, #07122674 65%, #07122620); }
-    .shade.custom { background: linear-gradient(0deg, #071226cc 0%, #07122644 18%, transparent 35%); }
     .heading { position: relative; display: grid; justify-items: start; gap: 7px; padding: 18px; min-width: 0; }
+    .heading.custom {
+      padding-top: 26px;
+      background: linear-gradient(to bottom, transparent, #071226bf 26px, #071226e6);
+      text-shadow: 0 1px 3px #071226b3;
+    }
     .brand {
       display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px;
       background: #0b1834; color: #fff; font-size: .72rem; font-weight: 800; letter-spacing: .05em;
