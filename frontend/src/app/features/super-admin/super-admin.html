@@ -1,6 +1,9 @@
 <div class="wrap page">
-  <div><p class="eyebrow">Superadministración</p><h1 class="page-title">Panel general</h1>
-    <p class="subtitle">Gestiona tiendas, cuentas de administración y solicitudes de soporte.</p></div>
+  <div class="row between">
+    <div><p class="eyebrow">Superadministración</p><h1 class="page-title">Panel general</h1>
+      <p class="subtitle">Gestiona tiendas, cuentas de administración y solicitudes de soporte.</p></div>
+    <a pButton outlined routerLink="/cambiar-contrasena">Cambiar contraseña</a>
+  </div>
   @if (error() && !storeOpen() && !userOpen() && !resetUser()) { <p class="error" role="alert">{{ error() }}</p> }
   <p-toast key="store-code" position="bottom-right">
     <ng-template #message let-message>
@@ -64,10 +67,15 @@
             <tr>
               <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ entry.email }}</p></td>
               <td class="break-word">{{ storeName(entry.storeId) }}</td>
-              <td><p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activo' : 'Inactivo'" /></td>
+              <td><div class="row">
+                <p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activo' : 'Inactivo'" />
+                @if (entry.passwordResetRequestedAt) { <p-tag severity="warn" value="Recuperación solicitada" /> }
+              </div></td>
               <td><div class="row">
                 <p-button [label]="entry.active ? 'Desactivar' : 'Activar'" variant="text" size="small" (onClick)="toggle(entry)" [disabled]="busy()" />
                 <p-button label="Restablecer contraseña" variant="text" size="small" (onClick)="startReset(entry)" [disabled]="busy()" />
+                <p-button label="Enlace de recuperación" variant="text" size="small" (onClick)="generateRecoveryLink(entry)"
+                  [disabled]="busy() || !entry.active" />
                 <p-button label="Eliminar" severity="danger" variant="text" size="small" (onClick)="remove(entry)" [disabled]="busy()" />
               </div></td>
             </tr>
@@ -181,7 +189,7 @@
         <form class="stack" #resetForm="ngForm" (ngSubmit)="reset(entry)">
           <p>{{ entry.email }}</p>
           <div class="field">
-            <label for="reset-password">Nueva contraseña</label>
+            <label for="reset-password">Contraseña temporal</label>
             <p-password inputId="reset-password" name="newPassword" [(ngModel)]="newPassword" [minlength]="8" [maxlength]="72"
               autocomplete="new-password" [feedback]="false" [fluid]="true" required />
           </div>
@@ -191,6 +199,17 @@
             <p-button type="submit" label="Guardar contraseña" [loading]="busy()" [disabled]="!resetForm.valid" />
           </div>
         </form>
+      }
+    </p-dialog>
+    <p-dialog header="Enlace de recuperación" [modal]="true" [style]="dialogStyle" closeAriaLabel="Cerrar"
+      [visible]="!!recoveryLink()" (visibleChange)="!$event && recoveryLink.set(null)" [draggable]="false" [resizable]="false">
+      @if (recoveryLink(); as link) {
+        <div class="stack">
+          <p>Verifica la identidad del administrador y comparte el enlace únicamente por un canal privado. Es de un solo uso y vence a las {{ link.expiresAt | date:'shortTime' }}.</p>
+          <div class="field"><label for="recovery-link">Enlace para compartir</label>
+            <input pInputText id="recovery-link" [value]="link.url" readonly /></div>
+          <div class="row actions"><p-button label="Copiar enlace" icon="pi pi-copy" (onClick)="copyRecoveryLink(link.url)" /></div>
+        </div>
       }
     </p-dialog>
   } @else if (!error()) { <p role="status">Cargando el panel general…</p> }

@@ -24,6 +24,24 @@ const notices = new Map([
     <div class="wrap page login">
       <div><p class="eyebrow">Acceso privado</p><h1 class="page-title">Iniciar sesión</h1><p class="subtitle">Accede a tu panel de administración.</p></div>
       @if (notice(); as message) { <p class="status" role="status">{{ message }}</p> }
+      @if (recovering()) {
+        <p-card>
+          <form class="stack" #recoveryForm="ngForm" (ngSubmit)="requestRecovery()">
+            <h2>Recuperar contraseña</h2>
+            <p>Administración general recibirá tu solicitud y podrá compartirte un enlace de recuperación.</p>
+            <div class="field">
+              <label for="recovery-email">Correo electrónico</label>
+              <input pInputText id="recovery-email" type="email" email name="recoveryEmail" [(ngModel)]="recoveryEmail" required autocomplete="email" />
+            </div>
+            @if (recoveryMessage()) { <p class="status" role="status">{{ recoveryMessage() }}</p> }
+            @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+            <div class="row">
+              <p-button type="submit" label="Solicitar recuperación" [loading]="busy()" [disabled]="!recoveryForm.valid" />
+              <p-button label="Volver al inicio de sesión" variant="text" [disabled]="busy()" (onClick)="toggleRecovery(false)" />
+            </div>
+          </form>
+        </p-card>
+      } @else {
       <p-card>
         <form class="stack" #form="ngForm" (ngSubmit)="submit()">
           <div class="field">
@@ -38,6 +56,7 @@ const notices = new Map([
           @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
           <p-button type="submit" [label]="busy() ? 'Ingresando…' : 'Entrar al panel'" icon="pi pi-sign-in"
             [loading]="busy()" [disabled]="!form.valid" [fluid]="true" />
+          <p-button label="¿Olvidaste tu contraseña?" variant="text" [disabled]="busy()" (onClick)="toggleRecovery(true)" />
         </form>
       </p-card>
       @if (demo()) {
@@ -46,6 +65,7 @@ const notices = new Map([
           <div class="row"><p-button label="Superadministrador" [outlined]="true" (onClick)="fill(true)" />
           <p-button label="Administrador de tienda" [outlined]="true" (onClick)="fill(false)" /></div>
         </aside></p-card>
+      }
       }
       <a pButton variant="text" routerLink="/">← Volver a tiendas</a>
     </div>
@@ -60,8 +80,11 @@ export class Login {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly demo = signal(false);
+  readonly recovering = signal(false);
+  readonly recoveryMessage = signal('');
   email = '';
   password = '';
+  recoveryEmail = '';
 
   constructor() {
     void this.api.request<{ demo: boolean }>('GET', '/config').then((config) => this.demo.set(config.demo), () => {});
@@ -71,6 +94,25 @@ export class Login {
     this.email = owner ? 'superadmin@poketabla.com' : 'admin@pokecenter.com';
     this.password = owner ? 'Admin123!' : 'Tienda123!';
     this.error.set('');
+  }
+
+  toggleRecovery(open: boolean) {
+    this.recovering.set(open);
+    this.recoveryEmail = open ? this.email : '';
+    this.recoveryMessage.set('');
+    this.error.set('');
+  }
+
+  async requestRecovery() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.recoveryMessage.set('');
+    try {
+      const { message } = await this.api.request<{ message: string }>('POST', '/forgot-password', { email: this.recoveryEmail });
+      this.recoveryMessage.set(message);
+    } catch (error) { this.error.set(errorText(error)); }
+    finally { this.busy.set(false); }
   }
 
   async submit() {

@@ -27,6 +27,11 @@ export const owner = (req, _res, next) => {
   next();
 };
 
+export function requireChangedPassword(req, _res, next) {
+  if (req.user.mustChangePassword) throw fail(403, 'Debes cambiar tu contraseña temporal antes de continuar.');
+  next();
+}
+
 export const storeScope = (req, _res, next) => {
   req.store = scopedStore(req.snapshot, req.user, req.params.id);
   next();

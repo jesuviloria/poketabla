@@ -9,7 +9,7 @@ import { activeUser, authorizedTournament, scopedStore } from '../domain/permiss
 import { mergePlayers, readPlayers, template } from '../domain/spreadsheet.mjs';
 import { listTournaments, tournamentInfo, userInfo } from '../domain/state-views.mjs';
 import { fail, required } from '../domain/validation.mjs';
-import { storeScope, tournamentScope } from '../middlewares/auth.middleware.mjs';
+import { requireChangedPassword, storeScope, tournamentScope } from '../middlewares/auth.middleware.mjs';
 
 const upload = multer({ limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 2 } }).single('file');
 const maxImageBytes = 2 * 1024 * 1024;
@@ -52,7 +52,7 @@ export function storeAdminRoutes(db, auth) {
     res.json({ cardImage });
   };
 
-  router.use(auth);
+  router.use(auth, requireChangedPassword);
   router.post('/store/card-image', ownStore, async (req, res) => {
     await new Promise((resolve, reject) => uploadImage(req, res, (error) => {
       if (error) reject(fail(400, 'Selecciona una sola imagen PNG, JPG o WebP de hasta 2 MB.'));

@@ -1,12 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { newCode } from '../domain/access-code.mjs';
 import { recordAudit } from '../domain/audit.mjs';
+import { clearPasswordReset, resetTokenHash } from '../domain/password-reset.mjs';
 import { activeUser, requireOwner } from '../domain/permissions.mjs';
 import { userInfo, viewStore } from '../domain/state-views.mjs';
 import { storeLocationChanges } from '../domain/store-location.mjs';
 import { fail, hashPassword, required } from '../domain/validation.mjs';
-import { owner, storeScope } from '../middlewares/auth.middleware.mjs';
+import { owner, requireChangedPassword, storeScope } from '../middlewares/auth.middleware.mjs';
 
 export function superAdminRoutes(db, auth) {
   const router = Router();
@@ -15,7 +16,7 @@ export function superAdminRoutes(db, auth) {
     return fn(draft);
   });
 
-  router.use(auth, owner);
+  router.use(auth, requireChangedPassword, owner);
   router.get('/audit-logs', async (_req, res) => res.json(await db.listAuditLogs()));
   router.get('/dashboard', (req, res) => {
     const { stores, tournaments, users, uploads } = req.snapshot;
@@ -65,7 +66,7 @@ export function superAdminRoutes(db, auth) {
     const user = await updateAsOwner(req, (draft) => {
       if (!draft.stores.some((s) => s.id === storeId)) throw fail(400, 'Selecciona una tienda válida.');
       if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
-      const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0 };
+      const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0, mustChangePassword: true };
       draft.users.push(item);
       recordAudit(draft, req, req.user, 'user.create', 'user', item.id, { storeId });
       return userInfo(item);
@@ -80,12 +81,31 @@ export function superAdminRoutes(db, auth) {
       const user = draft.users.find((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
       if (!user) throw fail(404, 'No se encontró el administrador de tienda.');
       if (typeof active === 'boolean') user.active = active;
-      if (hash) user.hash = hash;
+      if (hash) {
+        user.hash = hash;
+        user.mustChangePassword = true;
+      }
+      if (hash || active === false) clearPasswordReset(user);
       user.version++;
       recordAudit(draft, req, req.user, 'user.update', 'user', user.id, { active: user.active, passwordChanged: Boolean(hash) });
       return userInfo(user);
     });
     res.json(result);
+  });
+  router.post('/users/:id/reset-link', async (req, res) => {
+    const token = randomBytes(32).toString('hex');
+    const hash = resetTokenHash(token);
+    const expiresAt = await updateAsOwner(req, (draft) => {
+      const user = draft.users.find((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN' && entry.active);
+      if (!user) throw fail(404, 'No se encontró un administrador de tienda activo.');
+      const expiry = new Date(Date.now() + 30 * 60_000).toISOString();
+      user.passwordResetTokenHash = hash;
+      user.passwordResetExpiresAt = expiry;
+      delete user.passwordResetRequestedAt;
+      recordAudit(draft, req, req.user, 'auth.password_reset_link', 'user', user.id);
+      return expiry;
+    });
+    res.json({ resetPath: '/restablecer-contrasena?token=' + token, expiresAt });
   });
   router.delete('/users/:id', async (req, res) => {
     await updateAsOwner(req, (draft) => {

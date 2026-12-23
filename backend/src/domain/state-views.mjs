@@ -1,7 +1,10 @@
 import { standings } from './spreadsheet.mjs';
 
 export const tournamentInfo = ({ id, name, active, players }) => ({ id, name, active, playerCount: players.length });
-export const userInfo = ({ id, name, email, role, storeId, active }) => ({ id, name, email, role, storeId, active });
+export const userInfo = ({ id, name, email, role, storeId, active, mustChangePassword, passwordResetRequestedAt }) => ({
+  id, name, email, role, storeId, active, mustChangePassword: Boolean(mustChangePassword),
+  passwordResetRequestedAt: passwordResetRequestedAt ?? null
+});
 
 export const storeById = (data, id) => data.stores.find((store) => store.id === id);
 export const listTournaments = (data, storeId) => data.tournaments.filter((t) => t.storeId === storeId);

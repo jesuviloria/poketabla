@@ -28,7 +28,7 @@ async function mockPostgrest(t, { concurrentWrites = false } = {}) {
     const url = new URL(req.url, 'http://localhost');
     if (req.headers.apikey !== key) return send(403, {});
     if (mock.missing) return send(404, { code: 'PGRST202', message: 'provider details' });
-    if (req.method === 'HEAD' && url.pathname === '/rest/v1/audit_logs') {
+    if (req.method === 'HEAD' && ['/rest/v1/audit_logs', '/rest/v1/users'].includes(url.pathname)) {
       return send(200, null);
     }
     if (req.method === 'GET' && url.pathname === '/rest/v1/audit_logs') {
@@ -162,4 +162,34 @@ test('Una configuración incompleta o sin el esquema de Supabase detiene el arra
     message: 'No se encontró el esquema relacional de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.'
   });
   assert.equal(mock.inserts, 0);
+});
+
+test('Supabase conserva el estado temporal y permite usar el enlace de recuperación desde otra instancia', async (t) => {
+  const mock = await mockPostgrest(t);
+  const options = { supabaseUrl: mock.url, supabaseKey: key, demo: true };
+  const first = await listen(t, createServer(await createApp(options)));
+  const second = await listen(t, createServer(await createApp(options)));
+  const owner = await request(first, '/login', 'POST', { email: 'superadmin@poketabla.com', password: 'Admin123!' });
+  assert.equal(owner.status, 200);
+  const ownerToken = owner.headers.get('set-cookie')?.match(/^poketabla_session=([^;]+)/)?.[1];
+  const account = { email, name: 'Recuperación de prueba', password, storeId: 'pokecenter' };
+  const created = await request(first, '/superadmin/users', 'POST', account, ownerToken);
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const stored = () => mock.tables.users.find((user) => user.id === id);
+  assert.equal(stored().mustChangePassword, true);
+  assert.equal((await request(second, '/forgot-password', 'POST', { email })).status, 200);
+  assert.ok(stored().passwordResetRequestedAt);
+  const link = await request(first, '/superadmin/users/' + id + '/reset-link', 'POST', undefined, ownerToken);
+  assert.equal(link.status, 200);
+  const { resetPath } = await link.json();
+  const token = new URL(resetPath, first).searchParams.get('token');
+  assert.match(stored().passwordResetTokenHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(stored().passwordResetTokenHash, token);
+  assert.equal(stored().passwordResetRequestedAt, undefined);
+  assert.equal((await request(second, '/reset-password', 'POST', { token, newPassword: 'Password restored' })).status, 200);
+  assert.equal(stored().mustChangePassword, false);
+  assert.equal(stored().passwordResetTokenHash, undefined);
+  assert.equal(stored().passwordResetExpiresAt, undefined);
+  assert.equal(stored().version, 1);
 });
