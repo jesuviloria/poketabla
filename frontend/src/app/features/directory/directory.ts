@@ -119,7 +119,8 @@ export class Directory {
   readonly filteredStores = computed(() => {
     const query = fold(this.search());
     return (this.stores() ?? []).filter((store) =>
-      [store.name, store.city, store.state, store.country, store.place].some((value) => value && fold(value).includes(query)));
+      [store.name, store.city, store.state, store.country, store.place, locationLabel(store)]
+        .some((value) => value && fold(value).includes(query)));
   });
   readonly dialogStore = signal<Store | null>(null);
   readonly hasSavedCode = savedStoreCode;
