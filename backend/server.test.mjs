@@ -56,7 +56,7 @@ async function scores(code = 'PIKA2026') {
   return res.json();
 }
 
-function fileImport(mode, rows, format = 'xlsx', targetId = tourId, range) {
+function fileImport(mode, rows, format = 'xlsx', targetId = tourId, range, token = storeToken) {
   const book = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   if (range) sheet['!ref'] = range;
@@ -65,7 +65,7 @@ function fileImport(mode, rows, format = 'xlsx', targetId = tourId, range) {
   const form = new FormData();
   form.set('mode', mode);
   form.set('file', new Blob([file]), 'resultados.' + format);
-  return request('/admin/tournaments/' + targetId + '/import', 'POST', form, storeToken);
+  return request('/admin/tournaments/' + targetId + '/import', 'POST', form, token);
 }
 
 async function importedPlayers() {
@@ -205,7 +205,6 @@ test('Express sirve Angular en la raíz y en rutas directas sin ocultar errores 
   }
   assert.equal((await request('/recurso-que-no-existe')).status, 404);
 });
-
 test('Revocar una cuenta durante una carga impide publicar resultados o cambios en el historial', async () => {
   const account = { storeId, name: 'Cuenta revocada', email: 'revocada@example.test', password: 'ClaveTemporal!' };
   const created = await request('/superadmin/users', 'POST', account, ownerToken);
@@ -363,4 +362,67 @@ test('Dos torneos con el mismo nombre tienen IDs distintos y reciben sus propias
   const support = await (await request('/superadmin/stores/' + storeId + '/standings', 'GET', undefined, ownerToken)).json();
   assert.deepEqual(support.tournaments.filter((t) => t.name === name).map((t) => [t.id, t.players[0].points]),
     [[ids[0], 1], [ids[1], 2]]);
+});
+
+test('Un administrador no puede leer ni modificar los datos de otra tienda', async () => {
+  const token = await login('admin@pokecenter.com', 'Tienda123!', 'STORE_ADMIN');
+  const otherStore = '/admin/stores/ligakanto';
+  const otherTournament = '/admin/tournaments/ligakanto-1';
+  const tournament = { name: 'Torneo de prueba', active: true };
+  const edits = [
+    [otherStore, 'GET'],
+    [otherStore + '/code', 'POST'],
+    [otherStore + '/tournaments', 'PUT', tournament],
+    [otherStore + '/tournaments', 'PUT', { ...tournament, id: 'ligakanto-1' }],
+    [otherTournament + '/template', 'GET']
+  ];
+  for (const [path, method, body] of edits) {
+    assert.equal((await request(path, method, body, token)).status, 403, method + ' ' + path);
+  }
+  assert.equal((await fileImport('replace', [['Jugador', 'Puntos'], ['Jugador de prueba', 3]],
+    'xlsx', 'ligakanto-1', undefined, token)).status, 403);
+  assert.equal((await request('/admin/stores/pokecenter/tournaments', 'PUT',
+    { ...tournament, id: 'ligakanto-1' }, token)).status, 404);
+  assert.equal((await request(otherTournament, 'DELETE', undefined, token)).status, 404);
+  const standings = await request('/stores/ligakanto/standings', 'POST', { code: 'CHAR2026' });
+  assert.equal(standings.status, 200);
+  const data = await standings.json();
+  assert.equal(data.tournaments.length, 1);
+  assert.equal(data.tournaments[0].name, 'Liga Kanto Estándar');
+  assert.equal(data.tournaments[0].playerCount, 7);
+});
+
+test('Solo el superadministrador puede acceder a las operaciones de administración general', async () => {
+  const token = await login('admin@pokecenter.com', 'Tienda123!', 'STORE_ADMIN');
+  for (const [path, method] of [
+    ['/superadmin/dashboard', 'GET'],
+    ['/superadmin/stores', 'PUT'],
+    ['/superadmin/stores/ligakanto/standings', 'GET'],
+    ['/superadmin/users', 'POST'],
+    ['/superadmin/users/ligakanto-admin', 'PATCH'],
+    ['/superadmin/users/ligakanto-admin', 'DELETE']
+  ]) {
+    assert.equal((await request(path, method)).status, 401, method + ' ' + path);
+    assert.equal((await request(path, method, undefined, token)).status, 403, method + ' ' + path);
+  }
+});
+
+test('La clasificación exige el código de esa tienda aun con una sesión de otra tienda', async () => {
+  const token = await login('admin@pokecenter.com', 'Tienda123!', 'STORE_ADMIN');
+  const path = '/stores/ligakanto/standings';
+  for (const body of [undefined, {}, { code: 'MEW2026' }]) {
+    assert.equal((await request(path, 'POST', body)).status, 403);
+    assert.equal((await request(path, 'POST', body, token)).status, 403);
+  }
+});
+
+test('La API rechaza credenciales ausentes y encabezados de autorización inválidos', async () => {
+  for (const path of ['/admin/session', '/admin/stores/pokecenter', templateUrl, '/superadmin/dashboard']) {
+    for (const authorization of [undefined, 'Basic abc', 'Bearer', 'Bearer invalid.token.value']) {
+      const headers = authorization ? { Authorization: authorization } : {};
+      const response = await fetch(base + '/api' + path, { headers });
+      assert.equal(response.status, 401, path);
+      assert.deepEqual(await response.json(), { error: 'Inicia sesión para continuar.' });
+    }
+  }
 });
