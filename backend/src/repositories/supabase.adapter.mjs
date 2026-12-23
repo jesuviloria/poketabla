@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 function storageError(error) {
-  if (['PGRST202', 'PGRST205', '42883', '42P01'].includes(error?.code)) {
+  if (['PGRST202', 'PGRST205', '42883', '42P01', '42703'].includes(error?.code)) {
     return new Error('No se encontró el esquema relacional de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.');
   }
   return new Error('No se pudo acceder al almacén de Supabase. Revisa la configuración del servidor y los permisos de la tabla.');
@@ -27,6 +27,8 @@ export async function openSupabaseDatabase(url, key, initialize) {
     if (error) throw storageError(error);
     return data;
   };
+  const { error: auditError } = await client.from('audit_logs').select('id', { head: true }).limit(1);
+  if (auditError) throw storageError(auditError);
   if (!(await load())) {
     await write(initialize(), null);
   }
@@ -38,6 +40,13 @@ export async function openSupabaseDatabase(url, key, initialize) {
   return {
     name: 'Supabase',
     async read() { return (await read()).state; },
+    async listAuditLogs() {
+      const { data, error } = await client.from('audit_logs')
+        .select('id,createdAt:created_at,actorUserId:actor_user_id,actorEmail:actor_email,action,targetType:target_type,targetId:target_id,ip,details')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100);
+      if (error) throw storageError(error);
+      return data;
+    },
     async update(fn) {
       for (let attempt = 0; attempt < 8; attempt++) {
         const { state, revision } = await read();

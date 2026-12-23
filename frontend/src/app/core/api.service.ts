@@ -21,24 +21,23 @@ export class ApiService {
   }
 
   async request<T>(method: string, url: string, body?: unknown): Promise<T> {
-    const token = this.auth.token;
-    const headers = token ? { Authorization: 'Bearer ' + token } : undefined;
-    try { return await firstValueFrom(this.http.request<T>(method, '/api' + url, { body, headers })); }
+    const user = this.auth.currentUser();
+    try { return await firstValueFrom(this.http.request<T>(method, '/api' + url, { body, withCredentials: true })); }
     catch (error) {
-      this.auth.recoverSession(error, token);
+      this.auth.recoverSession(error, user);
       throw error;
     }
   }
 
   async download(url: string) {
-    const token = this.auth.token;
+    const user = this.auth.currentUser();
     let blob: Blob;
     try {
       blob = await firstValueFrom(this.http.get('/api' + url, {
-        headers: token ? { Authorization: 'Bearer ' + token } : undefined, responseType: 'blob'
+        withCredentials: true, responseType: 'blob'
       }));
     } catch (error) {
-      this.auth.recoverSession(error, token);
+      this.auth.recoverSession(error, user);
       throw error;
     }
     const href = URL.createObjectURL(blob);

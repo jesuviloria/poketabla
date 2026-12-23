@@ -18,7 +18,7 @@ async function listen(t, server) {
 
 async function mockPostgrest(t, { concurrentWrites = false } = {}) {
   let revision;
-  const mock = { inserts: 0, writes: 0, conflicts: 0, tables: {} };
+  const mock = { inserts: 0, writes: 0, conflicts: 0, tables: {}, auditLogs: [] };
   const firstTwoWrites = Promise.withResolvers();
   mock.url = await listen(t, createServer(async (req, res) => {
     const send = (status, value) => {
@@ -28,6 +28,14 @@ async function mockPostgrest(t, { concurrentWrites = false } = {}) {
     const url = new URL(req.url, 'http://localhost');
     if (req.headers.apikey !== key) return send(403, {});
     if (mock.missing) return send(404, { code: 'PGRST202', message: 'provider details' });
+    if (req.method === 'HEAD' && url.pathname === '/rest/v1/audit_logs') {
+      return send(200, null);
+    }
+    if (req.method === 'GET' && url.pathname === '/rest/v1/audit_logs') {
+      assert.equal(url.searchParams.get('limit'), '100');
+      assert.equal(url.searchParams.get('order'), 'created_at.desc,id.desc');
+      return send(200, mock.auditLogs.toReversed());
+    }
     if (req.method === 'GET' && url.pathname === '/rest/v1/rpc/poketabla_read_state') {
       if (!revision) return send(200, null);
       const { standings, tournaments, ...state } = mock.tables;
@@ -54,6 +62,7 @@ async function mockPostgrest(t, { concurrentWrites = false } = {}) {
       if (mock.rejectWrite) return send(400, { code: '23503', message: 'private provider details' });
       if (!revision) mock.inserts++;
       revision = next;
+      mock.auditLogs.push(...(state.auditLogs ?? []));
       mock.tables = {
         stores: state.stores,
         users: state.users,
@@ -91,7 +100,8 @@ test('Supabase inicializa una sola vez y otros servidores leen los cambios sin r
     email: 'admin@pokecenter.com', password: 'Tienda123!'
   });
   assert.equal(login.status, 200);
-  const { token } = await login.json();
+  const token = login.headers.get('set-cookie')?.match(/^poketabla_session=([^;]+)/)?.[1];
+  assert.ok(token);
   const file = new FormData();
   file.set('mode', 'replace');
   file.set('file', new Blob(['Jugador,Puntos,POP ID\nJugadora de prueba,42,000123\n']), 'resultados.csv');
@@ -111,6 +121,12 @@ test('Supabase inicializa una sola vez y otros servidores leen los cambios sin r
   assert.equal(view.status, 200);
   assert.equal((await view.json()).tournaments[0].players[0].points, 42);
   assert.equal((await request(reader, '/stores/pokecenter/standings', 'POST', { code: 'PIKA2026' })).status, 403);
+  const owner = await request(reader, '/login', 'POST', { email: 'superadmin@poketabla.com', password: 'Admin123!' });
+  assert.equal(owner.status, 200);
+  const ownerToken = owner.headers.get('set-cookie')?.match(/^poketabla_session=([^;]+)/)?.[1];
+  const audit = await request(reader, '/superadmin/audit-logs', 'GET', undefined, ownerToken);
+  assert.equal(audit.status, 200);
+  assert.deepEqual((await audit.json()).map(({ action }) => action), ['auth.login', 'standings.upload', 'auth.login']);
   assert.equal(mock.inserts, 1);
 });
 

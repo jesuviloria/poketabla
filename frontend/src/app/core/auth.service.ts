@@ -4,56 +4,49 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { User } from './models';
 
-interface Session { user: User; token: string; }
-const sessionKey = 'poketabla:session';
-function readSession(): Session | null {
-  try { return JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null'); }
-  catch { return null; }
-}
-
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
-  private readonly session = signal(readSession());
-  readonly currentUser = () => this.session()?.user;
+  private readonly session = signal<User | undefined>(undefined);
+  readonly currentUser = this.session.asReadonly();
+
+  async restoreSession() {
+    try { sessionStorage.removeItem('poketabla:session'); } catch { /* Storage is optional. */ }
+    try { await this.checkSession(); } catch { this.clear(); }
+  }
 
   async login(email: string, password: string) {
-    const session = await this.request<Session>('POST', '/login', { email, password });
-    sessionStorage.setItem(sessionKey, JSON.stringify(session));
-    this.session.set(session);
-    return session.user;
+    const { user } = await this.request<{ user: User }>('POST', '/login', { email, password });
+    this.session.set(user);
+    return user;
+  }
+
+  async logout() {
+    await this.request('POST', '/logout');
+    this.clear();
   }
 
   clear() {
-    sessionStorage.removeItem(sessionKey);
-    this.session.set(null);
+    this.session.set(undefined);
   }
 
   async checkSession() {
     const session = this.session();
-    const user = await this.request<User>('GET', '/admin/session');
-    if (session && this.session() === session) {
-      const verified = { ...session, user };
-      sessionStorage.setItem(sessionKey, JSON.stringify(verified));
-      this.session.set(verified);
-    }
+    const { user } = await this.request<{ user: User }>('GET', '/me');
+    if (this.session() === session) this.session.set(user);
     return user;
   }
 
-  get token() { return this.session()?.token; }
-
-  recoverSession(error: unknown, token: string | undefined) {
-    if (token && this.session()?.token === token && error instanceof HttpErrorResponse && error.status === 401) {
+  recoverSession(error: unknown, user: User | undefined) {
+    if (user && this.session() === user && error instanceof HttpErrorResponse && error.status === 401) {
       this.clear();
       void this.router.navigate(['/login'], { queryParams: { motivo: 'sesion' } });
     }
   }
 
   private request<T>(method: string, url: string, body?: unknown) {
-    const token = this.token;
-    const headers = token ? { Authorization: 'Bearer ' + token } : undefined;
-    return firstValueFrom(this.http.request<T>(method, '/api' + url, { body, headers }));
+    return firstValueFrom(this.http.request<T>(method, '/api' + url, { body, withCredentials: true }));
   }
 }
 

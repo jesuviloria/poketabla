@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import sharp from 'sharp';
 import XLSX from 'xlsx';
 import { createApp } from '../src/app.mjs';
 import { mergePlayers } from '../src/domain/spreadsheet.mjs';
@@ -137,12 +138,40 @@ test('La ubicación se guarda al crear y editar y no se pierde con el endpoint a
 async function login(email, password, role) {
   const res = await request('/login', 'POST', { email, password });
   assert.equal(res.status, 200);
-  const { user, token } = await res.json();
+  const { user } = await res.json();
+  const token = res.headers.get('set-cookie')?.match(/^poketabla_session=([^;]+)/)?.[1];
   assert.equal(user.role, role);
   assert.ok(token);
   assert.ok(!('hash' in user));
   return token;
 }
+
+test('La cookie HttpOnly restaura la sesión, tiene prioridad y se elimina al salir', async () => {
+  const res = await request('/login', 'POST', { email: 'superadmin@poketabla.com', password: 'Admin123!' });
+  assert.equal(res.status, 200);
+  const setCookie = res.headers.get('set-cookie');
+  assert.match(setCookie, /^poketabla_session=[^;]+; Max-Age=28800; Path=\/;/);
+  assert.match(setCookie, /; HttpOnly; SameSite=Lax/);
+  assert.doesNotMatch(setCookie, /; Secure/);
+  const payload = await res.json();
+  assert.deepEqual(Object.keys(payload), ['user']);
+  const headers = { Cookie: setCookie.split(';')[0], Authorization: 'Bearer invalid.token.value' };
+  const me = await fetch(base + '/api/me', { headers });
+  assert.equal(me.status, 200);
+  assert.deepEqual(await me.json(), payload);
+  const crossSite = await fetch(base + '/api/logout', { method: 'POST', headers: { ...headers, 'Sec-Fetch-Site': 'same-site' } });
+  assert.equal(crossSite.status, 403);
+  const logout = await fetch(base + '/api/logout', { method: 'POST', headers });
+  assert.equal(logout.status, 204);
+  assert.match(logout.headers.get('set-cookie'), /^poketabla_session=; Path=\/; Expires=Thu, 01 Jan 1970/);
+  assert.equal((await request('/me')).status, 401);
+  const secure = await fetch(base + '/api/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': 'https' },
+    body: JSON.stringify({ email: 'superadmin@poketabla.com', password: 'Admin123!' })
+  });
+  assert.equal(secure.status, 200);
+  assert.match(secure.headers.get('set-cookie'), /; Secure;/);
+});
 
 async function scores(code = 'PIKA2026') {
   const res = await request(storeUrl, 'POST', { code });
@@ -213,9 +242,11 @@ test('El administrador de tienda descarga la plantilla y solo administra su tien
 
 test('El administrador publica y restablece la imagen de su tienda, sin modificar otras tiendas', async () => {
   const path = '/admin/store/card-image';
+  const jpeg = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).jpeg().toBuffer();
+  const corruptJpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCpATonf//Z', 'base64');
   const fixtures = [
     ['png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4tkQeAAQdAarZJE7mAAAAAElFTkSuQmCC'],
-    ['jpeg', '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCpATonf//Z'],
+    ['jpeg', jpeg.toString('base64')],
     ['webp', 'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+7+5j/3T17T17T1/MH/8zRhKSPDQAAAA=']
   ];
   function form(bytes, name = 'banner.png') {
@@ -227,11 +258,14 @@ test('El administrador publica y restablece la imagen de su tienda, sin modifica
   assert.equal((await request(path, 'POST', form(Buffer.from(fixtures[0][1], 'base64')))).status, 401);
   assert.equal((await request(path, 'DELETE', undefined, owner)).status, 403);
   assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, '');
+  let lastCardImage;
   for (const [type, base64] of fixtures) {
-    const cardImage = 'data:image/' + type + ';base64,' + base64;
     const upload = await request(path, 'POST', form(Buffer.from(base64, 'base64')), storeToken);
     assert.equal(upload.status, 200);
-    assert.deepEqual(await upload.json(), { cardImage });
+    const { cardImage } = await upload.json();
+    assert.ok(cardImage.startsWith('data:image/' + type + ';base64,'));
+    assert.equal((await sharp(Buffer.from(cardImage.split(',')[1], 'base64')).metadata()).format, type);
+    lastCardImage = cardImage;
     assert.equal((await (await request('/admin/stores/' + storeId, 'GET', undefined, storeToken)).json()).store.cardImage, cardImage);
     const detail = await (await request('/stores/' + storeId)).json();
     assert.equal(detail.cardImage, cardImage);
@@ -241,16 +275,31 @@ test('El administrador publica y restablece la imagen de su tienda, sin modifica
     assert.ok(stores.filter(({ id }) => id !== storeId).every((store) => store.cardImage === ''));
   }
   for (const body of [new FormData(), form('<svg xmlns="http://www.w3.org/2000/svg"/>'), form('not an image'),
+    form(Buffer.from('89504e470d0a1a0a', 'hex')), form(corruptJpeg, 'corrupt.jpg'),
     form(Buffer.concat([Buffer.from(fixtures[0][1], 'base64'), Buffer.alloc(2 * 1024 * 1024 + 1)]))]) {
     const rejected = await request(path, 'POST', body, storeToken);
     assert.equal(rejected.status, 400);
     assert.match((await rejected.json()).error, /PNG, JPG o WebP/);
   }
-  assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, 'data:image/webp;base64,' + fixtures[2][1]);
+  assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, lastCardImage);
   const removed = await request(path, 'DELETE', undefined, storeToken);
   assert.equal(removed.status, 200);
   assert.deepEqual(await removed.json(), { cardImage: '' });
   assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, '');
+});
+
+test('La recodificación reduce el tamaño de la imagen y elimina los metadatos EXIF', async () => {
+  const original = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: 'white' } })
+    .jpeg().withExif({ IFD0: { Artist: 'Metadata to remove' } }).toBuffer();
+  assert.ok((await sharp(original).metadata()).exif);
+  const body = new FormData();
+  body.set('file', new Blob([original], { type: 'image/jpeg' }), 'large.jpg');
+  const result = await request('/admin/store/card-image', 'POST', body, storeToken);
+  assert.equal(result.status, 200);
+  const { cardImage } = await result.json();
+  const metadata = await sharp(Buffer.from(cardImage.split(',')[1], 'base64')).metadata();
+  assert.deepEqual([metadata.width, metadata.height, metadata.exif], [1600, 800, undefined]);
+  assert.equal((await request('/admin/store/card-image', 'DELETE', undefined, storeToken)).status, 200);
 });
 
 test('Excel reemplaza, CSV acumula por POP ID o nombre y el historial registra ambos', async () => {
@@ -685,4 +734,24 @@ test('La API rechaza credenciales ausentes y encabezados de autorización invál
       assert.deepEqual(await response.json(), { error: 'Inicia sesión para continuar.' });
     }
   }
+});
+
+test('El historial administrativo persiste acciones sin secretos y solo es visible para el superadministrador', async () => {
+  const path = '/superadmin/audit-logs';
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, 'GET', undefined, storeToken)).status, 403);
+  const result = await request(path, 'GET', undefined, ownerToken);
+  assert.equal(result.status, 200);
+  const records = await result.json();
+  assert.ok(records.length <= 100);
+  assert.ok(records.every(({ createdAt }, i) => !i || createdAt <= records[i - 1].createdAt));
+  const actions = new Set(records.map(({ action }) => action));
+  for (const action of ['auth.login', 'store.create', 'store.update', 'user.create', 'user.update', 'user.delete',
+    'standings.upload', 'store.card_image.update', 'store.card_image.delete']) assert.ok(actions.has(action), action);
+  const log = records.find(({ action, details }) => action === 'user.update' && details.passwordChanged);
+  assert.equal(log.actorEmail, 'superadmin@poketabla.com');
+  assert.equal(log.ip, '127.0.0.1');
+  assert.equal(log.targetType, 'user');
+  assert.ok(log.id && log.targetId && log.actorUserId);
+  assert.doesNotMatch(JSON.stringify(records), /Admin123!|OtraClave2026!|NuevaClave!|base64,/);
 });

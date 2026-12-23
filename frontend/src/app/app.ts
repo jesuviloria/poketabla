@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
@@ -55,6 +56,14 @@ import { adminHome, AuthService } from './core/auth.service';
 export class App {
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly messages = inject(MessageService);
   readonly adminHome = adminHome;
-  logout() { this.auth.clear(); void this.router.navigateByUrl('/'); }
+  async logout() {
+    try { await this.auth.logout(); }
+    catch {
+      this.messages.add({ severity: 'error', summary: 'No se pudo cerrar la sesión. Inténtalo de nuevo.' });
+      return;
+    }
+    await this.router.navigateByUrl('/');
+  }
 }

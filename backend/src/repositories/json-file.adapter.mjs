@@ -17,6 +17,7 @@ export function openJsonDatabase(path, initialize) {
   return {
     name: 'JSON file store',
     read() { return current; },
+    listAuditLogs() { return (current.auditLogs ?? []).slice(-100).reverse(); },
     update(fn) {
       const draft = structuredClone(current);
       const result = fn(draft);
