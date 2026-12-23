@@ -35,7 +35,11 @@ export function errorText(error: unknown): string {
     ? error.error.error : 'No se pudo completar la solicitud. Inténtalo de nuevo.';
 }
 
-export const storeCode = (id: string) => 'poketabla:code:' + id;
+const storeCode = (id: string) => 'poketabla:code:' + id;
+
+export const savedStoreCode = (id: string) => localStorage.getItem(storeCode(id));
+export const saveStoreCode = (id: string, code: string) => localStorage.setItem(storeCode(id), code);
+export const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 
 @Injectable({ providedIn: 'root' })
 export class Api {
@@ -71,6 +75,16 @@ export class Api {
     if (token && this.session()?.token === token && error instanceof HttpErrorResponse && error.status === 401) {
       this.clear();
       void this.router.navigate(['/login'], { queryParams: { motivo: 'sesion' } });
+    }
+  }
+
+  async storeStandings(id: string, code: string) {
+    try { return await this.request<StandingsView>('POST', '/stores/' + encodeURIComponent(id) + '/standings', { code }); }
+    catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 403 && savedStoreCode(id) === code) {
+        localStorage.removeItem(storeCode(id));
+      }
+      throw error;
     }
   }
 

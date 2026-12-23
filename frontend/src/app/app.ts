@@ -35,6 +35,7 @@ const roleGuard = (scope: 'store' | 'owner'): CanActivateFn => async (route) => 
 export const routes: Routes = [
   { path: '', component: Directory, title: 'Tiendas · PokeTabla' },
   { path: 'tienda/:id', component: Standings, title: 'Clasificación · PokeTabla' },
+  { path: 'stores/:slug', component: Standings, title: 'Clasificación · PokeTabla' },
   { path: 'login', component: Login, title: 'Iniciar sesión · PokeTabla' },
   { path: 'admin', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
   { path: 'admin/:id', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
