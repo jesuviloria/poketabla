@@ -75,11 +75,20 @@ Cada tienda, cuenta, torneo, resultado e importación aparece en su propia fila 
 
 Para verificar la integración en QA, confirma que el arranque indique `Almacén de PokeTabla: Supabase`. Inicia sesión con la cuenta de superadministración de QA, crea una tienda y su administrador desde la web y revisa las nuevas filas en `stores` y `users` en el editor de Supabase. Usa la aplicación para modificar registros: las ediciones directas en el editor no pasan por el control de concurrencia del servidor.
 
+### Despliegue en producción (Vercel + Render)
+
+Vercel sirve Angular y reenvía `/api/*` a Express en Render. Para el navegador todo se mantiene en el dominio público de Vercel, incluidas las cookies de sesión. Supabase guarda los datos por separado.
+
+1. **Supabase:** ejecuta [`supabase/schema.sql`](supabase/schema.sql) en el proyecto de producción antes de arrancar el backend.
+2. **Render:** importa el repositorio como **Blueprint** desde la raíz para crear `poketabla-api`. En las variables del servicio, configura `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, un `JWT_SECRET` nuevo (mínimo 32 bytes), `OWNER_EMAIL` y `OWNER_PASSWORD` para la primera inicialización. Configura `APP_URL` con el origen público HTTPS del frontend (por ejemplo, `https://poketabla.vercel.app`, no el dominio de Render). `CSC_API_KEY`, `RESEND_API_KEY` y `MAIL_FROM` son opcionales para las integraciones correspondientes. No actives `DEMO_MODE` ni copies estos secretos a Vercel.
+3. **Vercel:** importa el mismo repositorio con la raíz del proyecto en el directorio raíz, selecciona **Other** como preset y usa Node.js 24. [`vercel.json`](vercel.json) configura la compilación y la carpeta `frontend/dist/poketabla/browser`. Si Render asigna un dominio distinto a `poketabla-api.onrender.com`, actualiza el destino de `/api/:path*` en ese archivo. Si cambias el dominio del frontend, actualiza `APP_URL` en Render.
+4. **Comprueba:** abre `/api/health` en la URL pública de Vercel y verifica que responda `{"ok":true}`. Abre `/login` directamente, inicia sesión y vuelve a cargar el panel para comprobar la cookie y las rutas. Usa un backend y una base separados para las vistas previas que necesiten acceder a la API.
+
 ### Seguridad operativa
 
 Antes de actualizar a la versión con auditoría, vuelve a ejecutar `supabase/schema.sql`. La sesión administrativa usa una cookie HttpOnly que se marca Secure bajo HTTPS. Usa el mismo origen para el frontend y la API, y asegúrate de que el proxy reemplace el encabezado `X-Forwarded-Proto` por el protocolo real. Los clientes HTTP deben conservar la cookie que devuelve `POST /api/login`; el token ya no se incluye en el JSON.
 
-Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Referer`) corresponda al host público. Los clientes que usan la cookie deben enviar uno de esos encabezados. Si hay un proxy, debe reemplazar `X-Forwarded-Host` con el host público o eliminar el encabezado si preserva `Host`.
+Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Referer`) coincida con el host de la solicitud o con el origen configurado en `APP_URL`. Los clientes que usan la cookie deben enviar uno de esos encabezados. Si hay un proxy, debe sobrescribir `X-Forwarded-Host` con un host de confianza o eliminarlo si conserva `Host`.
 
 `GET /api/superadmin/audit-logs` devuelve los últimos 100 eventos al superadministrador. El registro incluye el correo y la IP de quien realiza la acción, por lo que debe mantenerse privado y sujeto a la política de retención del despliegue. No se guardan contraseñas ni tokens en ese registro. Revoca las claves que se hayan compartido y reemplázalas mediante los secretos del entorno, no en el repositorio ni en el chat.
 
