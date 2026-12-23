@@ -1,0 +1,13 @@
+{
+  "name": "poketabla",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["backend", "frontend"],
+  "engines": { "node": "^22.12 || ^24.0" },
+  "scripts": {
+    "build": "npm run build --workspace frontend",
+    "typecheck": "npm run typecheck --workspace frontend",
+    "start": "npm run start --workspace backend",
+    "test": "npm test --workspace backend"
+  }
+}
