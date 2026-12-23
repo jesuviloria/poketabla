@@ -1,0 +1,111 @@
+<div class="wrap page">
+  @if (owner) { <a pButton variant="text" routerLink="/superadmin">← Administración general</a> }
+  <div class="row between">
+    <div><p class="eyebrow">Administración de tienda</p>
+      <h1 class="page-title">{{ panel()?.store?.name ?? 'Panel de tienda' }}</h1>
+      <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
+    @if (panel()?.store; as store) {
+      @if (store.active) {
+        <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
+      }
+    }
+  </div>
+  @if (accessNotice(); as message) { <p class="status" role="status">{{ message }}</p> }
+  @if (pageFeedback(); as feedback) {
+    <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+  }
+  @if (panel(); as data) {
+    <section class="panel row between">
+      <div><h2>Código de acceso</h2><p class="subtitle">Compártelo solo con quienes puedan ver las tablas de {{ data.store.city }}.</p></div>
+      <div class="row"><code>{{ data.store.code }}</code>
+        <p-button label="Copiar" icon="pi pi-copy" [outlined]="true" (onClick)="copy(data.store.code)" [disabled]="busy()" />
+        <p-button label="Regenerar código" variant="text" (onClick)="regenerate()" [disabled]="busy()" />
+      </div>
+    </section>
+    <div class="grid">
+      <section class="panel stack">
+        <h2>Torneos</h2>
+        <form class="stack" #tournamentForm="ngForm" (ngSubmit)="saveTournament(tournamentForm)">
+          <div class="field">
+            <label for="tournament-name">{{ editing.id ? 'Editar nombre' : 'Nombre del nuevo torneo' }}</label>
+            <input #tournamentNameInput pInputText id="tournament-name" name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
+          </div>
+          <div class="row">
+            <p-toggleswitch inputId="tournament-active" name="tournamentActive" [(ngModel)]="editing.active" />
+            <label for="tournament-active">Torneo activo</label>
+          </div>
+          <div class="row">
+            <p-button type="submit" [label]="editing.id ? 'Guardar cambios' : 'Crear torneo'" [disabled]="busy() || !editing.name.trim()" />
+            @if (editing.id) { <p-button label="Cancelar edición" variant="text" (onClick)="edit()" /> }
+          </div>
+          @if (tournamentFeedback(); as feedback) {
+            <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+          }
+        </form>
+        @for (tournament of data.tournaments; track tournament.id) {
+          <div class="item-row row between">
+            <div><strong>{{ tournamentLabel(tournament) }}</strong><p>{{ tournament.playerCount }} jugadores</p></div>
+            <div class="row">
+              <p-tag [severity]="tournament.active ? 'success' : 'secondary'" [value]="tournament.active ? 'Activo' : 'Inactivo'" />
+              <p-button label="Editar" variant="text" (onClick)="edit(tournament)" [disabled]="busy()" />
+            </div>
+          </div>
+        } @empty { <p class="empty">Crea un torneo para empezar.</p> }
+      </section>
+      <section class="panel stack">
+        <div><h2>Subir Excel o CSV</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
+        @if (data.tournaments.length) {
+          <form class="stack" (ngSubmit)="importFile(fileInput)">
+            <div class="field">
+              <label id="upload-tournament-label" for="upload-tournament">Torneo</label>
+              <p-select inputId="upload-tournament" name="target" [(ngModel)]="selectedTournamentId" [options]="tournamentOptions()"
+                ariaLabelledBy="upload-tournament-label" optionLabel="label" optionValue="id" appendTo="body" [disabled]="busy()" required />
+            </div>
+            <div class="field">
+              <label id="upload-mode-label" for="upload-mode">Modo de actualización</label>
+              <p-select inputId="upload-mode" name="mode" [(ngModel)]="mode" [options]="modes"
+                ariaLabelledBy="upload-mode-label" optionLabel="label" optionValue="value" appendTo="body" [disabled]="busy()" />
+              <small>{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
+            </div>
+            <div class="file-picker">
+              <p id="file-help">Incluye las columnas <strong>Jugador</strong> y <strong>Puntos</strong> entre las primeras 10 filas con contenido.</p>
+              <input #fileInput id="score-file" type="file" hidden accept=".xlsx,.xls,.csv" (change)="selectFile(fileInput)" />
+              <button pButton outlined type="button" aria-describedby="file-help file-name" (click)="fileInput.click()" [disabled]="busy()">Seleccionar archivo</button>
+              <p id="file-name" aria-live="polite">{{ file()?.name ?? 'Ningún archivo seleccionado' }}</p>
+            </div>
+            @if (uploadFeedback(); as feedback) {
+              <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+            }
+            <div class="row">
+              <p-button type="submit" label="Subir resultados" icon="pi pi-upload" [disabled]="busy() || !selectedTournamentId || !file()" />
+              <p-button label="Descargar plantilla Excel" icon="pi pi-download" variant="text" (onClick)="download()" [disabled]="busy() || !selectedTournamentId" />
+            </div>
+          </form>
+          @if (selectedTournament()?.active) {
+            <div><p-button label="Ver clasificación publicada" [outlined]="true" (onClick)="viewStandings()" [disabled]="busy()" /></div>
+          } @else if (selectedTournament()) {
+            <p class="subtitle">Activa el torneo para consultar su clasificación publicada.</p>
+          }
+        } @else { <p class="empty">Primero crea un torneo para descargar la plantilla y subir resultados.</p> }
+      </section>
+    </div>
+    <section class="panel stack">
+      <h2>Historial de cargas</h2>
+      @if (data.uploads.length) {
+        <p-table [value]="data.uploads" [scrollable]="true" [stripedRows]="true" [tableStyle]="{ 'min-width': '42rem' }">
+          <ng-template #header>
+            <tr><th scope="col">Archivo</th><th scope="col">Torneo</th><th scope="col">Fecha</th><th scope="col">Modo</th><th scope="col">Filas</th></tr>
+          </ng-template>
+          <ng-template #body let-entry>
+            <tr>
+              <td class="break-word">{{ entry.filename }}</td><td class="break-word">{{ tournamentName(entry.tournamentId) }}</td>
+              <td>{{ entry.at | date:'medium' }}</td>
+              <td><p-tag severity="info" [value]="entry.mode === 'replace' ? 'Reemplazar tabla' : 'Sumar puntos'" /></td>
+              <td>{{ entry.rows }}</td>
+            </tr>
+          </ng-template>
+        </p-table>
+      } @else { <p class="empty">Aún no se han cargado resultados.</p> }
+    </section>
+  } @else if (!pageFeedback()) { <p role="status">Cargando el panel…</p> }
+</div>

@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
-import { MatButtonModule } from '@angular/material/button';
 import { CanActivateFn, Router, RouterLink, RouterOutlet, Routes } from '@angular/router';
+import { ButtonModule } from 'primeng/button';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { ToastModule } from 'primeng/toast';
 import { adminHome, Api } from './api';
 import { Directory } from './directory';
 import { Login } from './login';
@@ -47,39 +49,48 @@ export const routes: Routes = [
 
 @Component({
   selector: 'pt-root',
-  imports: [RouterLink, RouterOutlet, MatButtonModule],
+  imports: [RouterLink, RouterOutlet, ButtonModule, ConfirmDialogModule, ToastModule],
   template: `
     <header class="site-header">
       <nav class="wrap row between" aria-label="Navegación principal">
         <a class="brand" routerLink="/" aria-label="PokeTabla: inicio"><span class="brand-mark" aria-hidden="true">✦</span> Poke<span>Tabla</span></a>
         <div class="row nav-links">
-          <a mat-button routerLink="/">Tiendas</a>
+          <a pButton variant="text" routerLink="/">Tiendas</a>
           @if (api.currentUser(); as user) {
-            <a mat-button [routerLink]="adminHome(user)">Mi panel</a>
-            <button mat-stroked-button (click)="logout()">Cerrar sesión</button>
+            <a pButton variant="text" [routerLink]="adminHome(user)">Mi panel</a>
+            <button pButton type="button" outlined (click)="logout()">Cerrar sesión</button>
           } @else {
-            <a mat-stroked-button routerLink="/login">Administración</a>
+            <a pButton outlined routerLink="/login">Administración</a>
           }
         </div>
       </nav>
     </header>
     <main><router-outlet /></main>
+    <p-toast position="bottom-right" />
+    <p-confirmdialog [style]="{ width: 'min(92vw, 480px)' }">
+      <ng-template #message let-confirmation><p>{{ confirmation.message }}</p></ng-template>
+    </p-confirmdialog>
     <footer><div class="wrap row between"><strong>PokeTabla</strong><span>Plataforma independiente de torneos Pokémon TCG</span></div></footer>
   `,
   styles: `
     :host { min-height: 100dvh; display: flex; flex-direction: column; }
     main { flex: 1; }
     .site-header { background: #101b2c; color: white; }
-    nav { min-height: 70px; padding-block: 9px; }
+    nav { min-height: 70px; padding-block: 10px; }
     .brand { text-decoration: none; color: white; font-size: 1.28rem; font-weight: 900; letter-spacing: -.04em; display: flex; align-items: center; }
     .brand > span:last-child { color: var(--gold); }
     .brand .brand-mark { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 10px; margin-right: 10px; color: #101b2c; background: var(--gold); }
     .nav-links { gap: 4px; }
-    .nav-links a, .nav-links button { color: white; }
-    .nav-links [mat-stroked-button] { border-color: #57647b; }
+    .nav-links .p-button { color: #fff; border-color: #ffffff4d; }
+    .nav-links .p-button-text { border-color: transparent; }
+    .nav-links .p-button:hover { background: #ffffff19; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; padding: 22px 0; }
     footer strong { color: var(--ink); }
     @media (max-width: 560px) { .brand { min-height: 44px; } }
+    @media (max-width: 520px) {
+      nav { gap: 8px; }
+      .nav-links .p-button { padding: 6px 10px; font-size: .83rem; min-height: 36px; }
+    }
   `
 })
 export class App {
