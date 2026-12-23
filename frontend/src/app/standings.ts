@@ -87,7 +87,8 @@ export class Standings {
         ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + id + '/standings')
         : await this.api.request<StandingsView>('POST', '/stores/' + id + '/standings', { code });
       this.view.set(view);
-      this.select(0);
+      const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
+      this.select(Math.max(0, view.tournaments.findIndex(tournament => tournament.id === tournamentId)));
     } catch (error) { this.error.set(errorText(error)); }
   }
 

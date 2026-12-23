@@ -1,15 +1,16 @@
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { FormsModule, NgForm } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { Api, errorText, StorePanel, Tournament, Upload } from './api';
+import { Api, errorText, storeCode, StorePanel, Tournament, Upload } from './api';
 import { Confirm } from './confirm';
 
 @Component({
@@ -33,7 +34,7 @@ import { Confirm } from './confirm';
         <div class="grid">
           <section class="panel stack">
             <h2>Torneos</h2>
-            <form class="stack" (ngSubmit)="saveTournament()">
+            <form class="stack" #tournamentForm="ngForm" (ngSubmit)="saveTournament(tournamentForm)">
               <mat-form-field appearance="outline">
                 <mat-label>{{ editing.id ? 'Editar nombre' : 'Nombre del nuevo torneo' }}</mat-label>
                 <input matInput name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
@@ -57,26 +58,31 @@ import { Confirm } from './confirm';
             @if (data.tournaments.length) {
               <form class="stack" (ngSubmit)="importFile(fileInput)">
                 <mat-form-field appearance="outline"><mat-label>Torneo</mat-label>
-                  <mat-select name="target" [(ngModel)]="target" required>
+                  <mat-select name="target" [(ngModel)]="selectedTournamentId" [disabled]="busy()" required>
                     @for (tournament of data.tournaments; track tournament.id) {
                       <mat-option [value]="tournament.id">{{ tournamentLabel(tournament) }}</mat-option>
                     }
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline"><mat-label>Modo de actualización</mat-label>
-                  <mat-select name="mode" [(ngModel)]="mode">
+                  <mat-select name="mode" [(ngModel)]="mode" [disabled]="busy()">
                     <mat-option value="replace">Reemplazar tabla</mat-option>
                     <mat-option value="accumulate">Sumar puntos</mat-option>
                   </mat-select>
                 </mat-form-field>
                 <p class="subtitle">{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</p>
                 <label for="score-file">Archivo de resultados</label>
-                <input #fileInput id="score-file" type="file" accept=".xlsx,.xls,.csv" (change)="file.set(fileInput.files?.item(0) ?? null)" />
+                <input #fileInput id="score-file" type="file" accept=".xlsx,.xls,.csv" [disabled]="busy()" (change)="file.set(fileInput.files?.item(0) ?? null)" />
                 <div class="row">
-                  <button mat-flat-button [disabled]="busy() || !target || !file()">Subir resultados</button>
-                  <button mat-button type="button" (click)="download()" [disabled]="busy() || !target">Descargar plantilla Excel</button>
+                  <button mat-flat-button [disabled]="busy() || !selectedTournamentId || !file()">Subir resultados</button>
+                  <button mat-button type="button" (click)="download()" [disabled]="busy() || !selectedTournamentId">Descargar plantilla Excel</button>
                 </div>
               </form>
+              @if (selectedTournament()?.active) {
+                <div><button mat-stroked-button (click)="viewStandings()" [disabled]="busy()">Ver clasificación publicada</button></div>
+              } @else if (selectedTournament()) {
+                <p class="subtitle">Activa el torneo para consultar su clasificación publicada.</p>
+              }
             } @else { <p class="empty">Primero crea un torneo para descargar la plantilla y subir resultados.</p> }
           </section>
         </div>
@@ -97,6 +103,7 @@ import { Confirm } from './confirm';
 export class StoreAdmin {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   readonly owner = this.api.currentUser()?.role === 'SUPER_ADMIN';
   private readonly id = this.route.snapshot.paramMap.get('id') ?? this.api.currentUser()?.storeId;
@@ -112,7 +119,7 @@ export class StoreAdmin {
   readonly notice = signal('');
   readonly file = signal<File | null>(null);
   editing: { id?: string; name: string; active: boolean } = { name: '', active: true };
-  target = '';
+  selectedTournamentId = '';
   mode: Upload['mode'] = 'replace';
 
   constructor() {
@@ -123,7 +130,7 @@ export class StoreAdmin {
   private async load() {
     const data = await this.api.request<StorePanel>('GET', this.endpoint);
     this.panel.set(data);
-    if (!this.target) this.target = data.tournaments[0]?.id ?? '';
+    if (!this.selectedTournamentId) this.selectedTournamentId = data.tournaments[0]?.id ?? '';
   }
 
   edit(tournament?: Tournament) {
@@ -142,11 +149,18 @@ export class StoreAdmin {
       ? tournament.name + ' · ID: ' + tournament.id : tournament.name;
   }
 
-  saveTournament() {
+  selectedTournament() {
+    return this.panel()?.tournaments.find((t) => t.id === this.selectedTournamentId);
+  }
+
+  saveTournament(form: NgForm) {
     if (!this.editing.name.trim()) return;
     void this.run(async () => {
-      await this.api.request('PUT', this.endpoint + '/tournaments', this.editing);
+      const creating = !this.editing.id;
+      const tournament = await this.api.request<Tournament>('PUT', this.endpoint + '/tournaments', this.editing);
+      if (creating) this.selectedTournamentId = tournament.id;
       this.edit();
+      form.resetForm({ tournamentName: '', tournamentActive: true });
       await this.load();
       this.notice.set('Torneo guardado.');
     });
@@ -171,17 +185,40 @@ export class StoreAdmin {
   }
 
   download() {
-    void this.run(() => this.api.download('/admin/tournaments/' + this.target + '/template'));
+    void this.run(() => this.api.download('/admin/tournaments/' + this.selectedTournamentId + '/template'));
+  }
+
+  viewStandings() {
+    const store = this.panel()?.store;
+    const tournament = this.selectedTournament();
+    if (!store || !tournament?.active) return;
+    sessionStorage.setItem(storeCode(store.id), store.code);
+    void this.router.navigate(['/tienda', store.id], { queryParams: { torneo: tournament.id } });
   }
 
   importFile(input: HTMLInputElement) {
     const file = this.file();
-    if (!file || !this.target) return;
+    const tournament = this.selectedTournament();
+    if (!file || !tournament) return;
     void this.run(async () => {
       const body = new FormData();
       body.set('mode', this.mode);
       body.set('file', file);
-      const entry = await this.api.request<Upload>('POST', '/admin/tournaments/' + this.target + '/import', body);
+      const url = '/admin/tournaments/' + tournament.id + '/import';
+      let entry: Upload;
+      try {
+        entry = await this.api.request<Upload>('POST', url, body);
+      } catch (error) {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 409 || error.error?.duplicateUpload !== true) throw error;
+        const confirmed = await firstValueFrom(this.dialog.open(Confirm, { data: {
+          title: 'Confirmar recarga de puntos',
+          message: file.name + ' · ' + this.tournamentLabel(tournament) + '. ' + errorText(error),
+          action: 'Volver a sumar de todas formas'
+        } }).afterClosed());
+        if (!confirmed) return;
+        body.set('forceDuplicate', 'true');
+        entry = await this.api.request<Upload>('POST', url, body);
+      }
       this.file.set(null);
       input.value = '';
       await this.load();

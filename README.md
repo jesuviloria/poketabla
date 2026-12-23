@@ -24,10 +24,10 @@ Los datos iniciales se crean una sola vez por archivo. No reutilices la base de 
 
 ## Importar resultados
 
-En el panel de tienda, crea o elige un torneo y descarga su plantilla Excel. Edita la primera hoja y sube un archivo `.xlsx`, `.xls` o `.csv` (hasta 3 MB y 5.000 filas). La primera fila debe contener **Jugador** y **Puntos**. **POP ID**, **Categoría**, **Victorias**, **Empates** y **Derrotas** son opcionales; las estadísticas vacías valen cero. Para conservar ceros a la izquierda del POP ID en Excel, guárdalo como texto.
+En el panel de tienda, crea o elige un torneo y descarga su plantilla Excel. Edita la primera hoja y sube un archivo `.xlsx`, `.xls` o `.csv` (hasta 3 MB y 5.000 filas). Incluye **Jugador** y **Puntos** (por ejemplo, **Nombre del jugador** y **Puntos totales**) entre las primeras 10 filas con contenido. **POP ID**, **Categoría**, **Victorias**, **Empates** y **Derrotas** son opcionales; las estadísticas vacías valen cero. Para conservar ceros a la izquierda del POP ID en Excel, guárdalo como texto.
 
 - **Reemplazar tabla**: publica solo los jugadores del archivo.
-- **Sumar puntos**: acumula los puntos y resultados por POP ID. Si una fila no tiene POP ID, solo coincide por nombre con jugadores que tampoco tengan POP ID. No vuelvas a subir el mismo archivo en este modo si ya se aplicó.
+- **Sumar puntos**: acumula los puntos y resultados por POP ID. Si una fila no tiene POP ID, solo coincide por nombre con jugadores que tampoco tengan POP ID. Si ese mismo archivo ya se cargó en el torneo, se pide confirmación antes de volver a sumar sus puntos.
 
 ## Uso con datos reales
 

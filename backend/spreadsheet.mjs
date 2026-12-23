@@ -1,43 +1,62 @@
 import XLSX from 'xlsx';
 
 const maxRows = 5000;
-const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
+const maxHeaderRows = 10;
+const maxSheetRows = maxRows + maxHeaderRows + 2;
+const fold = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const header = (value) => fold(value).replace(/[^a-z0-9]/g, '');
 const playerNameKey = (name) => name.trim().toLowerCase().normalize('NFD')
-  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '');
+  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ');
+const cellText = (value) => String(value ?? '').trim();
 const fields = {
-  name: ['jugador', 'nombre', 'player'],
-  popId: ['popid', 'id'],
-  category: ['categoria', 'division'],
-  points: ['puntos', 'points'],
-  wins: ['victorias', 'wins', 'w'],
-  losses: ['derrotas', 'losses', 'l'],
-  ties: ['empates', 'ties', 't']
+  name: ['jugador', 'nombre', 'nombredeljugador', 'nombrejugador', 'player', 'playername'],
+  popId: ['popid', 'idpop', 'pop', 'id'],
+  category: ['categoria', 'category', 'division'],
+  points: ['puntos', 'puntostotales', 'totalpuntos', 'puntaje', 'points', 'totalpoints'],
+  wins: ['victorias', 'ganadas', 'wins', 'w'],
+  losses: ['derrotas', 'perdidas', 'losses', 'l'],
+  ties: ['empates', 'empatadas', 'ties', 't']
 };
 const statFields = ['wins', 'losses', 'ties', 'points'];
 
 export function readPlayers(buffer) {
-  let rows;
+  let rows, range;
   try {
-    const book = XLSX.read(buffer, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
+    const book = XLSX.read(buffer, { type: 'buffer', raw: true, sheetRows: maxSheetRows, sheets: 0 });
     const sheet = book.Sheets[book.SheetNames[0]];
+    range = sheet?.['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
     rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true });
   } catch {
     throw new Error('No se pudo leer el archivo. Usa una hoja Excel o CSV válida.');
   }
-  if (rows.length > maxRows + 1) throw new Error('El archivo admite hasta 5.000 filas de datos.');
-  const headers = (rows.shift() ?? []).map(header);
-  const columns = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
-    [key, headers.findIndex((label) => aliases.includes(label))]));
-  if (columns.name === -1 || columns.points === -1) {
-    throw new Error('La primera fila debe incluir las columnas Jugador y Puntos.');
-  }
-  const players = [];
+  let columns, headerIndex = -1, scanned = 0;
   for (const [index, row] of rows.entries()) {
-    if (!row.some((value) => String(value).trim())) continue;
-    const value = (key) => String(row[columns[key]] ?? '').trim();
+    if (!row.some(cellText)) continue;
+    const labels = row.map(header);
+    const matched = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
+      [key, labels.findIndex((label) => aliases.includes(label))]));
+    if (matched.name >= 0 && matched.points >= 0) {
+      columns = matched;
+      headerIndex = index;
+      break;
+    }
+    if (++scanned === maxHeaderRows) break;
+  }
+  if (!columns) {
+    throw new Error('No se encontraron las columnas Jugador y Puntos en las primeras 10 filas con contenido.');
+  }
+  if (rows.length - headerIndex - 1 > maxRows || range.e.r >= maxSheetRows - 1) {
+    throw new Error('El archivo admite hasta 5.000 filas de datos.');
+  }
+  const importedColumns = Object.values(columns).filter((column) => column >= 0);
+  const players = [];
+  for (let index = headerIndex + 1; index < rows.length; index++) {
+    const row = rows[index];
+    if (!importedColumns.some((column) => cellText(row[column]))) continue;
+    const value = (key) => cellText(row[columns[key]]);
     const player = { name: value('name'), popId: value('popId'), category: value('category') };
-    const rowNumber = index + 2;
+    if (!value('points') && /^(?:\*|nota:)/i.test(player.name)) continue;
+    const rowNumber = range.s.r + index + 1;
     if (!player.name || player.name.length > 120 || player.popId.length > 40 || player.category.length > 60) {
       throw new Error('Revisa el nombre, POP ID y categoría de la fila ' + rowNumber + '.');
     }
