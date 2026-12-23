@@ -280,6 +280,19 @@ test('Los errores de fórmula se rechazan con la celda y el error de Excel sin a
   assert.deepEqual(await importedPlayers(), before);
 });
 
+test('Los errores de fórmula en columnas sin asignar no impiden importar resultados', async () => {
+  const headers = [undefined, 'Jugador', 'Puntos', 'Notas', 'Points'];
+  const formulaError = { t: 'e', v: 7, f: '1/0' };
+  const res = await fileImport('replace', [
+    headers,
+    [undefined, 'Ana', 7, formulaError, formulaError],
+    [undefined, undefined, undefined, { t: 'e', v: 0, f: 'A1 C1' }]
+  ], 'xlsx', tourId, 'B1:E3');
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).rows, 1);
+  assert.deepEqual((await importedPlayers()).map(({ name, points }) => [name, points]), [['Ana', 7]]);
+});
+
 test('Excel conserva el formato de los campos de texto pero usa el valor real de las estadísticas', async () => {
   const offset = [undefined, undefined];
   const header = ['Jugador', 'POP ID', 'Categoría', 'Victorias', 'Puntos'];

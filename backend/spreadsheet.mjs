@@ -26,10 +26,6 @@ export function readPlayers(buffer) {
     throw new Error('No se pudo leer el archivo. Usa una hoja Excel o CSV válida.');
   }
   if (rows.length > maxRows + 1) throw new Error('El archivo admite hasta 5.000 filas de datos.');
-  const errorCell = Object.keys(sheet ?? {}).find((address) => sheet[address]?.t === 'e');
-  if (errorCell) {
-    throw new Error('Revisa la celda ' + errorCell + ': contiene un error de Excel (' + (sheet[errorCell].w ?? 'valor no válido') + ').');
-  }
   const headers = (rows.shift() ?? []).map(header);
   const columns = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
     [key, headers.findIndex((label) => aliases.includes(label))]));
@@ -37,9 +33,15 @@ export function readPlayers(buffer) {
     throw new Error('La primera fila debe incluir las columnas Jugador y Puntos.');
   }
   const start = XLSX.utils.decode_range(sheet['!ref']).s;
+  const mappedColumns = new Set(Object.values(columns).filter((column) => column >= 0));
+  const errorCell = Object.keys(sheet).find((address) => sheet[address]?.t === 'e'
+    && mappedColumns.has(XLSX.utils.decode_cell(address).c - start.c));
+  if (errorCell) {
+    throw new Error('Revisa la celda ' + errorCell + ': contiene un error de Excel (' + (sheet[errorCell].w ?? 'valor no válido') + ').');
+  }
   const players = [];
   for (const [index, row] of rows.entries()) {
-    if (!row.some((value) => String(value).trim())) continue;
+    if (!row.some((value, column) => mappedColumns.has(column) && String(value ?? '').trim())) continue;
     const sheetRow = start.r + index + 1;
     const value = (key, formatted = false) => {
       const column = columns[key];
