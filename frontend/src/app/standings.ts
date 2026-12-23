@@ -26,7 +26,8 @@ import { StoreAccessForm } from './directory';
           @if (storeName()) { <p class="eyebrow">{{ storeName() }}</p> }
           <h1 id="access-title" class="page-title">Ingresa el código</h1>
           <p id="store-access-help">{{ accessMessage() || 'Ingresa el código que te compartió la tienda para consultar su clasificación.' }}</p>
-          <pt-store-access-form [storeId]="id()" ariaDescribedBy="store-access-help" (unlocked)="show($event)" />
+          <pt-store-access-form [storeId]="id()" ariaDescribedBy="store-access-help"
+            (unlocked)="show($event)" (storeUnavailable)="showUnavailable($event)" />
           <a mat-button routerLink="/">Volver al directorio</a>
         </section>
       } @else if (view(); as data) {
@@ -187,6 +188,11 @@ export class Standings {
     this.view.set(view);
     const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
     this.select(Math.max(0, view.tournaments.findIndex((tournament) => tournament.id === tournamentId)));
+  }
+
+  showUnavailable(message: string) {
+    this.locked.set(false);
+    this.error.set(message);
   }
 
   select(index: number) {

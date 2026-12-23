@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -36,6 +37,7 @@ export class StoreAccessForm {
   readonly storeId = input.required<string>();
   readonly ariaDescribedBy = input<string | null>(null);
   readonly unlocked = output<StandingsView>();
+  readonly storeUnavailable = output<string>();
   readonly error = signal('');
   readonly busy = signal(false);
   readonly code = signal('');
@@ -66,7 +68,10 @@ export class StoreAccessForm {
       saveStoreCode(id, code);
       this.unlocked.emit(view);
     } catch (error) {
-      if (isCurrent()) this.error.set(errorText(error));
+      if (!isCurrent()) return;
+      const message = errorText(error);
+      this.error.set(message);
+      if (error instanceof HttpErrorResponse && error.status === 404) this.storeUnavailable.emit(message);
     } finally {
       if (isCurrent()) this.busy.set(false);
     }
