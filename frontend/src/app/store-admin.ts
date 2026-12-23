@@ -9,7 +9,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { Api, errorText, storeCode, StorePanel, Tournament, Upload } from './api';
+import { Api, errorText, StorePanel, Tournament, Upload } from './api';
 import { Confirm } from './confirm';
 
 interface Feedback { message: string; error: boolean; }
@@ -26,7 +26,7 @@ interface Feedback { message: string; error: boolean; }
           <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
         @if (panel()?.store; as store) {
           @if (store.active) {
-            <a mat-stroked-button [routerLink]="['/tienda', store.id]" (click)="rememberCode(store.id, store.code)">Ver clasificación publicada</a>
+            <a mat-stroked-button [routerLink]="['/tienda', store.id]" [info]="store.code">Ver clasificación publicada</a>
           }
         }
       </div>
@@ -164,10 +164,6 @@ export class StoreAdmin {
       input?.focus({ preventScroll: true });
       input?.form?.scrollIntoView({ block: 'center' });
     }
-  }
-
-  rememberCode(id: string, code: string) {
-    sessionStorage.setItem(storeCode(id), code);
   }
 
   selectFile(input: HTMLInputElement) {

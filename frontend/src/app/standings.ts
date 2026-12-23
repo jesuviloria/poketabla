@@ -7,7 +7,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTabsModule } from '@angular/material/tabs';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, errorText, Player, StandingsView, storeCode } from './api';
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -113,8 +113,10 @@ export class Standings {
   constructor() {
     this.table.filterPredicate = (player, query) => fold([player.name, player.popId, player.category].join(' ')).includes(query);
     effect(() => { this.table.sort = this.sort() ?? null; });
-    const code = this.support ? '' : sessionStorage.getItem(storeCode(this.id));
-    if (this.support || code) void this.load(code ?? '');
+    const preview = inject(Router).currentNavigation()?.extras.info;
+    const previewCode = !this.support && this.api.currentUser() && typeof preview === 'string' ? preview : '';
+    const code = this.support ? '' : previewCode || sessionStorage.getItem(storeCode(this.id));
+    if (this.support || code) void this.load(code ?? '', !previewCode);
     else this.needsCode.set(true);
   }
 
@@ -123,7 +125,7 @@ export class Standings {
     if (code) void this.load(code);
   }
 
-  private async load(code: string) {
+  private async load(code: string, remember = true) {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set('');
@@ -131,13 +133,13 @@ export class Standings {
       const view = this.support
         ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + this.id + '/standings')
         : await this.api.request<StandingsView>('POST', '/stores/' + this.id + '/standings', { code });
-      if (!this.support) sessionStorage.setItem(storeCode(this.id), code);
+      if (!this.support && remember) sessionStorage.setItem(storeCode(this.id), code);
       this.needsCode.set(false);
       this.view.set(view);
       this.select(0);
     } catch (error) {
       if (!this.support && error instanceof HttpErrorResponse && error.status === 403) {
-        sessionStorage.removeItem(storeCode(this.id));
+        if (remember) sessionStorage.removeItem(storeCode(this.id));
         this.needsCode.set(true);
       }
       this.error.set(errorText(error));
