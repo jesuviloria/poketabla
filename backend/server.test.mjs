@@ -138,6 +138,11 @@ test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para
   const support = await request(supportUrl, 'GET', undefined, ownerToken);
   assert.equal(support.status, 200);
   assert.deepEqual(await support.json(), await scores());
+  const storeDetails = { name: 'Tienda de prueba', city: 'Pereira', active: true };
+  for (const field of ['name', 'city']) {
+    const invalid = await request('/superadmin/stores', 'PUT', { ...storeDetails, [field]: '   ' }, ownerToken);
+    assert.equal(invalid.status, 400);
+  }
   const res = await request('/superadmin/stores', 'PUT', { name: 'Tienda de prueba', city: 'Pereira', active: true }, ownerToken);
   assert.equal(res.status, 201);
   const store = await res.json();
@@ -146,6 +151,10 @@ test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para
   assert.equal(empty.status, 200);
   assert.deepEqual((await empty.json()).tournaments, []);
   const account = { storeId: store.id, name: 'Administradora', email: 'admin@example.test', password: 'NuevaClave!' };
+  for (const invalidFields of [{ name: '   ' }, { email: 'qa@localhost' }, { password: '1234567' }, { password: 'é'.repeat(37) }]) {
+    const invalid = await request('/superadmin/users', 'POST', { ...account, ...invalidFields }, ownerToken);
+    assert.equal(invalid.status, 400);
+  }
   const created = await request('/superadmin/users', 'POST', account, ownerToken);
   assert.equal(created.status, 201);
   const user = await created.json();
