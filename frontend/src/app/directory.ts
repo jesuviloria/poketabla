@@ -1,55 +1,80 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { Router } from '@angular/router';
-import { Api, errorText, StandingsView, Store, storeCode } from './api';
+import { Api, errorText, fold, savedStoreCode, saveStoreCode, StandingsView, Store } from './api';
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  selector: 'pt-store-access-form',
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule],
   template: `
-    <h2 mat-dialog-title>Ingresa el código</h2>
-    <form (ngSubmit)="unlock()">
-      <mat-dialog-content class="stack">
-        <p>Solicita a <strong>{{ store.name }}</strong> el código para consultar sus clasificaciones.</p>
-        <mat-form-field appearance="outline">
-          <mat-label>Código de acceso</mat-label>
-          <input matInput [(ngModel)]="code" name="code" required maxlength="32" autocomplete="off" autocapitalize="characters" />
-        </mat-form-field>
-        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-      </mat-dialog-content>
-      <mat-dialog-actions align="end">
-        <button mat-button mat-dialog-close type="button">Cancelar</button>
-        <button mat-flat-button [disabled]="busy() || !code.trim()">Ver tablas</button>
-      </mat-dialog-actions>
+    <form class="stack" (ngSubmit)="unlock()" [attr.aria-busy]="busy()">
+      <mat-form-field appearance="outline">
+        <mat-label>Código de acceso</mat-label>
+        <input matInput [ngModel]="code()" (ngModelChange)="edit($event)" name="code" required maxlength="32"
+          autocomplete="off" autocapitalize="characters" spellcheck="false" [readonly]="busy()" />
+      </mat-form-field>
+      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+      <div class="row actions">
+        <ng-content />
+        <button mat-flat-button type="submit" [disabled]="busy() || !code().trim()">
+          {{ busy() ? 'Consultando…' : 'Ver tablas' }}
+        </button>
+      </div>
     </form>
-  `
+  `,
+  styles: `mat-form-field { width: min(100%, 380px); } .actions { justify-content: flex-end; }`
 })
-class AccessDialog {
-  readonly store = inject<Store>(MAT_DIALOG_DATA);
-  private readonly ref = inject(MatDialogRef<AccessDialog, string>);
+export class StoreAccessForm {
   private readonly api = inject(Api);
+  readonly storeId = input.required<string>();
+  readonly unlocked = output<StandingsView>();
   readonly error = signal('');
   readonly busy = signal(false);
-  code = sessionStorage.getItem(storeCode(this.store.id)) ?? '';
+  readonly code = signal('');
+
+  edit(value: string) {
+    this.code.set(value);
+    this.error.set('');
+  }
 
   async unlock() {
-    if (this.busy() || !this.code.trim()) return;
+    const code = this.code().trim();
+    if (this.busy() || !code) return;
     this.error.set('');
     this.busy.set(true);
     try {
-      const code = this.code.trim();
-      await this.api.request<StandingsView>('POST', '/stores/' + this.store.id + '/standings', { code });
-      this.ref.close(code);
+      const id = this.storeId();
+      const view = await this.api.storeStandings(id, code);
+      saveStoreCode(id, code);
+      this.unlocked.emit(view);
     } catch (error) { this.error.set(errorText(error)); }
     finally { this.busy.set(false); }
   }
 }
 
 @Component({
-  imports: [MatButtonModule, MatDialogModule],
+  imports: [MatButtonModule, MatDialogModule, StoreAccessForm],
+  template: `
+    <h2 mat-dialog-title>Ingresa el código</h2>
+    <mat-dialog-content class="stack">
+      <p>Solicita a <strong>{{ store.name }}</strong> el código para consultar sus clasificaciones.</p>
+      <pt-store-access-form [storeId]="store.id" (unlocked)="ref.close($event)">
+        <button mat-button mat-dialog-close type="button">Cancelar</button>
+      </pt-store-access-form>
+    </mat-dialog-content>
+  `
+})
+class AccessDialog {
+  readonly store = inject<Store>(MAT_DIALOG_DATA);
+  readonly ref = inject(MatDialogRef<AccessDialog, StandingsView>);
+}
+
+@Component({
+  imports: [MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
   template: `
     <section class="hero">
       <div class="wrap hero-layout">
@@ -70,17 +95,32 @@ class AccessDialog {
       @if (error()) {
         <div class="error row between" role="alert">{{ error() }} <button mat-button (click)="load()">Reintentar</button></div>
       } @else if (stores(); as entries) {
+        @if (entries.length) {
+          <mat-form-field class="store-search" appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Buscar tienda</mat-label>
+            <input #storeSearch matInput [value]="search()" (input)="search.set(storeSearch.value)" placeholder="Nombre o ciudad" />
+            @if (search()) {
+              <button mat-button matSuffix type="button" aria-label="Limpiar búsqueda" (click)="clearSearch()">Limpiar</button>
+            }
+          </mat-form-field>
+        }
         <div class="grid">
-          @for (store of entries; track store.id; let i = $index) {
+          @for (store of filteredStores(); track store.id; let i = $index) {
             <article class="panel stack">
               <div class="row between">
                 <span class="store-mark" [attr.data-accent]="i % 3" aria-hidden="true">{{ store.name.slice(0, 2).toUpperCase() }}</span>
                 <span class="tag">{{ store.tournamentCount }} {{ store.tournamentCount === 1 ? 'torneo' : 'torneos' }}</span>
               </div>
               <div><h2>{{ store.name }}</h2><p class="subtitle city">{{ store.city }}</p></div>
-              <button mat-stroked-button (click)="open(store)">Ingresar código <span aria-hidden="true">→</span></button>
+              <button mat-stroked-button (click)="open(store)">
+                {{ hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código' }} <span aria-hidden="true">→</span>
+              </button>
             </article>
-          } @empty { <p class="empty">Todavía no hay tiendas activas.</p> }
+          } @empty {
+            <p class="empty" role="status">{{ entries.length
+              ? 'No encontramos tiendas. Prueba con otro nombre o ciudad.'
+              : 'Todavía no hay tiendas activas.' }}</p>
+          }
         </div>
       } @else { <p role="status">Cargando tiendas…</p> }
     </section>
@@ -97,6 +137,7 @@ class AccessDialog {
     .ball { width: 75%; aspect-ratio: 1; border: 9px solid #101b2c; border-radius: 50%; background: linear-gradient(#ff706d 47%, #101b2c 47% 53%, #dceafb 53%); display: grid; place-items: center; transform: rotate(-18deg); box-shadow: 0 16px 25px #08142777; }
     .ball span { width: 28%; aspect-ratio: 1; border: 8px solid #101b2c; border-radius: 50%; background: white; box-shadow: inset 0 0 0 5px #dceafb; }
     .directory-title { font-size: clamp(1.65rem, 4vw, 2.3rem); letter-spacing: -.04em; }
+    .store-search { width: min(100%, 380px); }
     .city { margin-top: 1px; }
     .store-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: #ffeaca; color: #774408; font-weight: 850; }
     .store-mark[data-accent="1"] { background: #dceafe; color: #224b8d; }
@@ -113,8 +154,15 @@ export class Directory {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
+  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('storeSearch');
   readonly stores = signal<Store[] | null>(null);
   readonly error = signal('');
+  readonly search = signal('');
+  readonly filteredStores = computed(() => {
+    const query = fold(this.search());
+    return (this.stores() ?? []).filter((store) => fold(store.name).includes(query) || fold(store.city).includes(query));
+  });
+  readonly hasSavedCode = savedStoreCode;
 
   constructor() { void this.load(); }
 
@@ -124,12 +172,19 @@ export class Directory {
     catch (error) { this.error.set(errorText(error)); }
   }
 
+  clearSearch() {
+    this.search.set('');
+    this.searchInput()?.nativeElement.focus();
+  }
+
   open(store: Store) {
-    this.dialog.open<AccessDialog, Store, string>(AccessDialog, { data: store, width: '440px' }).afterClosed()
-      .subscribe((code) => {
-        if (!code) return;
-        sessionStorage.setItem(storeCode(store.id), code);
-        void this.router.navigate(['/tienda', store.id]);
+    if (savedStoreCode(store.id)) {
+      void this.router.navigate(['/tienda', store.id]);
+      return;
+    }
+    this.dialog.open<AccessDialog, Store, StandingsView>(AccessDialog, { data: store, width: '440px' }).afterClosed()
+      .subscribe((view) => {
+        if (view) void this.router.navigate(['/tienda', store.id], { info: view });
       });
   }
 }
