@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { newCode } from '../domain/access-code.mjs';
+import { recordAudit } from '../domain/audit.mjs';
 import { activeUser, requireOwner } from '../domain/permissions.mjs';
 import { userInfo, viewStore } from '../domain/state-views.mjs';
 import { storeLocationChanges } from '../domain/store-location.mjs';
@@ -15,6 +16,7 @@ export function superAdminRoutes(db, auth) {
   });
 
   router.use(auth, owner);
+  router.get('/audit-logs', async (_req, res) => res.json(await db.listAuditLogs()));
   router.get('/dashboard', (req, res) => {
     const { stores, tournaments, users, uploads } = req.snapshot;
     const activeStoreIds = new Set(stores.filter((store) => store.active).map((store) => store.id));
@@ -45,6 +47,7 @@ export function superAdminRoutes(db, auth) {
         else delete item[key];
       }
       if (!id) draft.stores.push(item);
+      recordAudit(draft, req, req.user, id ? 'store.update' : 'store.create', 'store', item.id, { active });
       return item;
     });
     res.status(id ? 200 : 201).json(store);
@@ -64,6 +67,7 @@ export function superAdminRoutes(db, auth) {
       if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
       const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0 };
       draft.users.push(item);
+      recordAudit(draft, req, req.user, 'user.create', 'user', item.id, { storeId });
       return userInfo(item);
     });
     res.status(201).json(user);
@@ -78,6 +82,7 @@ export function superAdminRoutes(db, auth) {
       if (typeof active === 'boolean') user.active = active;
       if (hash) user.hash = hash;
       user.version++;
+      recordAudit(draft, req, req.user, 'user.update', 'user', user.id, { active: user.active, passwordChanged: Boolean(hash) });
       return userInfo(user);
     });
     res.json(result);
@@ -87,6 +92,7 @@ export function superAdminRoutes(db, auth) {
       const index = draft.users.findIndex((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
       if (index === -1) throw fail(404, 'No se encontró el administrador de tienda.');
       draft.users.splice(index, 1);
+      recordAudit(draft, req, req.user, 'user.delete', 'user', req.params.id);
     });
     res.sendStatus(204);
   });

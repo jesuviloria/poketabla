@@ -2,10 +2,26 @@ import jwt from 'jsonwebtoken';
 import { activeUser, authorizedTournament, requireOwner, scopedStore } from '../domain/permissions.mjs';
 import { fail } from '../domain/validation.mjs';
 
+export const sessionCookie = 'poketabla_session';
+export const sessionCookieOptions = (req) => ({
+  httpOnly: true, sameSite: 'lax', path: '/', secure: req.secure || req.get('x-forwarded-proto') === 'https'
+});
+const cookieToken = (req) => req.get('Cookie')?.split(';').map((part) => part.trim())
+  .find((part) => part.startsWith(sessionCookie + '='))?.slice(sessionCookie.length + 1);
+
+export function protectCookieRequests(req, _res, next) {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && cookieToken(req) &&
+      ['same-site', 'cross-site'].includes(req.get('Sec-Fetch-Site'))) {
+    throw fail(403, 'No se permiten cambios desde otro sitio.');
+  }
+  next();
+}
+
 export function authenticate(db, secret) {
   return async (req, _res, next) => {
     let claims;
-    try { claims = jwt.verify(req.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] ?? '', secret, { algorithms: ['HS256'] }); }
+    const token = cookieToken(req) ?? req.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
+    try { claims = jwt.verify(token ?? '', secret, { algorithms: ['HS256'] }); }
     catch { throw fail(401, 'Inicia sesión para continuar.'); }
     if (req.is('multipart/form-data')) req.pause();
     req.snapshot = await db.read();

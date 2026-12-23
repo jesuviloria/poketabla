@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
+import sharp from 'sharp';
 import { newCode } from '../domain/access-code.mjs';
+import { recordAudit } from '../domain/audit.mjs';
 import { activeUser, authorizedTournament, scopedStore } from '../domain/permissions.mjs';
 import { mergePlayers, readPlayers, template } from '../domain/spreadsheet.mjs';
 import { listTournaments, tournamentInfo, userInfo } from '../domain/state-views.mjs';
@@ -13,15 +15,21 @@ const upload = multer({ limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 2
 const maxImageBytes = 2 * 1024 * 1024;
 const uploadImage = multer({ limits: { fileSize: maxImageBytes + 1, files: 1, fields: 0 } }).single('file');
 
-function cardImageData(buffer) {
+async function cardImageData(buffer) {
   if (!buffer || buffer.length > maxImageBytes) throw fail(400, 'Selecciona una imagen PNG, JPG o WebP de hasta 2 MB.');
-  let mime;
-  if (buffer.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') mime = 'image/png';
-  else if (buffer.subarray(0, 3).toString('hex') === 'ffd8ff') mime = 'image/jpeg';
+  let format;
+  if (buffer.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') format = 'png';
+  else if (buffer.subarray(0, 3).toString('hex') === 'ffd8ff') format = 'jpeg';
   else if (buffer.toString('latin1', 0, 4) === 'RIFF' &&
-    ['WEBPVP8 ', 'WEBPVP8L', 'WEBPVP8X'].includes(buffer.toString('latin1', 8, 16))) mime = 'image/webp';
+    ['WEBPVP8 ', 'WEBPVP8L', 'WEBPVP8X'].includes(buffer.toString('latin1', 8, 16))) format = 'webp';
   else throw fail(400, 'Selecciona una imagen PNG, JPG o WebP válida.');
-  return 'data:' + mime + ';base64,' + buffer.toString('base64');
+  try {
+    const output = await sharp(buffer, { limitInputPixels: 32_000_000 }).autoOrient()
+      .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).toFormat(format).toBuffer();
+    return 'data:image/' + format + ';base64,' + output.toString('base64');
+  } catch {
+    throw fail(400, 'Selecciona una imagen PNG, JPG o WebP válida.');
+  }
 }
 
 export function storeAdminRoutes(db, auth) {
@@ -36,7 +44,11 @@ export function storeAdminRoutes(db, auth) {
     next();
   };
   const saveCardImage = async (req, res, cardImage) => {
-    await updateStore(req, (_draft, store) => { store.cardImage = cardImage; });
+    await updateStore(req, (draft, store) => {
+      store.cardImage = cardImage;
+      const action = cardImage ? 'store.card_image.update' : 'store.card_image.delete';
+      recordAudit(draft, req, req.user, action, 'store', store.id);
+    });
     res.json({ cardImage });
   };
 
@@ -46,7 +58,7 @@ export function storeAdminRoutes(db, auth) {
       if (error) reject(fail(400, 'Selecciona una sola imagen PNG, JPG o WebP de hasta 2 MB.'));
       else resolve();
     }));
-    await saveCardImage(req, res, cardImageData(req.file?.buffer));
+    await saveCardImage(req, res, await cardImageData(req.file?.buffer));
   });
   router.delete('/store/card-image', ownStore, (req, res) => saveCardImage(req, res, ''));
   router.get('/session', (req, res) => res.json(userInfo(req.user)));
@@ -104,6 +116,7 @@ export function storeAdminRoutes(db, auth) {
       const record = { id: randomUUID(), storeId: tournament.storeId, tournamentId: tournament.id,
         filename: Buffer.from(req.file.originalname, 'latin1').toString('utf8'), fileHash, mode, rows: rows.length, at: new Date().toISOString() };
       draft.uploads.push(record);
+      recordAudit(draft, req, user, 'standings.upload', 'tournament', tournament.id, { storeId: tournament.storeId, mode, rows: rows.length });
       return record;
     });
     res.status(201).json(entry);

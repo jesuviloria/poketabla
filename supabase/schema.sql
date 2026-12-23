@@ -86,6 +86,22 @@ create index if not exists poketabla_uploads_store_idx on public.uploads (store_
 create index if not exists poketabla_uploads_tournament_idx on public.uploads (tournament_id, store_id);
 create index if not exists poketabla_uploads_uploader_idx on public.uploads (uploaded_by);
 
+create table if not exists public.audit_logs (
+  id text primary key,
+  created_at timestamptz not null default now(),
+  actor_user_id text,
+  actor_email text,
+  action text not null,
+  target_type text not null,
+  target_id text,
+  ip text,
+  details jsonb not null default '{}'::jsonb
+);
+create index if not exists poketabla_audit_recent_idx on public.audit_logs (created_at desc, id desc);
+alter table public.audit_logs enable row level security;
+revoke all on public.audit_logs from public, anon, authenticated, service_role;
+grant select on public.audit_logs to service_role;
+
 alter table public.stores enable row level security;
 alter table public.users enable row level security;
 alter table public.tournaments enable row level security;
@@ -219,6 +235,12 @@ begin
       (u->>'at')::timestamptz, ord
     from jsonb_array_elements(p_state->'uploads') with ordinality as entries(u, ord)
   on conflict (id) do update set sort_order = excluded.sort_order where target.sort_order <> excluded.sort_order;
+
+  insert into public.audit_logs (id, created_at, actor_user_id, actor_email, action, target_type, target_id, ip, details)
+    select a->>'id', (a->>'createdAt')::timestamptz, a->>'actorUserId', a->>'actorEmail', a->>'action',
+      a->>'targetType', a->>'targetId', a->>'ip', coalesce(a->'details', '{}'::jsonb)
+    from jsonb_array_elements(coalesce(p_state->'auditLogs', '[]'::jsonb)) as logs(a)
+  on conflict (id) do nothing;
 
   delete from public.uploads u where not exists (select from jsonb_array_elements(p_state->'uploads') e where e->>'id' = u.id);
   delete from public.tournaments t where not exists (select from jsonb_array_elements(p_state->'tournaments') e where e->>'id' = t.id);
