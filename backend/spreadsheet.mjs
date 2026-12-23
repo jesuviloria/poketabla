@@ -57,11 +57,8 @@ export function mergePlayers(existing, incoming, accumulate) {
   const players = existing.map((player) => ({ ...player }));
   const seen = new Set();
   for (const row of incoming) {
-    const byName = (player) => fold(player.name) === fold(row.name);
-    const matches = players.filter((player) => row.popId ? player.popId === row.popId : byName(player));
-    if (row.popId && !matches.length) matches.push(...players.filter((player) => !player.popId && byName(player)));
-    if (matches.length > 1) throw new Error('Hay más de un jugador llamado ' + row.name + '. Incluye el POP ID.');
-    const match = matches[0];
+    const match = players.find((player) => row.popId
+      ? player.popId === row.popId : !player.popId && fold(player.name) === fold(row.name));
     if (match && (!accumulate || seen.has(match))) {
       throw new Error('Hay un jugador repetido en el archivo: ' + row.name + '.');
     }
@@ -71,7 +68,6 @@ export function mergePlayers(existing, incoming, accumulate) {
       seen.add(added);
     } else {
       match.name = row.name;
-      if (row.popId) match.popId = row.popId;
       if (row.category) match.category = row.category;
       for (const key of statFields) match[key] += row[key];
       seen.add(match);

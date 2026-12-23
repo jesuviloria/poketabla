@@ -260,3 +260,17 @@ test('Una celda de Puntos vacía vale cero sin quitar el requisito de la columna
     [['Ana', 0, 1], ['Luis', 0, 0]]);
   assert.equal((await fileImport('replace', [['Jugador', 'Victorias'], ['Ana', 1]])).status, 400);
 });
+
+test('Los jugadores con y sin POP ID no se fusionan, aunque compartan nombre', async () => {
+  const headers = ['Jugador', 'POP ID', 'Puntos'];
+  for (const initial of [[['Ana', '', 1], ['Ana', '001', 2]], [['Ana', '001', 2], ['Ana', '', 1]]]) {
+    const [first, second] = initial;
+    assert.equal((await fileImport('replace', [headers, first])).status, 201);
+    assert.equal((await fileImport('accumulate', [headers, second])).status, 201);
+    assert.deepEqual((await importedPlayers()).map(({ popId, points }) => [popId, points]), [['001', 2], ['', 1]]);
+  }
+  const updates = [['Ana María', '001', 4], ['ANA', '', 3]];
+  assert.equal((await fileImport('accumulate', [headers, ...updates])).status, 201);
+  assert.deepEqual((await importedPlayers()).map(({ name, popId, points }) => [name, popId, points]),
+    [['Ana María', '001', 6], ['ANA', '', 4]]);
+});
