@@ -20,7 +20,7 @@ Abre **http://localhost:3000**. En **Administración → Cuentas de prueba**, lo
 | Liga Kanto Medellín | `CHAR2026` |
 | Arena Johto Cali | `MEW2026` |
 
-Los datos iniciales se crean una sola vez por archivo. No reutilices la base de demostración para datos reales.
+Los datos iniciales se crean una sola vez por base de datos. No reutilices la base de demostración para datos reales.
 
 ## Importar resultados
 
@@ -33,6 +33,14 @@ En el panel de tienda, crea o elige un torneo y descarga su plantilla Excel. Edi
 
 No habilites `DEMO_MODE`. Configura `JWT_SECRET` (secreto aleatorio de al menos 32 bytes), `OWNER_EMAIL` y `OWNER_PASSWORD` para crear el superadministrador la primera vez. Monta el archivo indicado por `DATA_FILE` (por defecto, `backend/data/poketabla.json`) en almacenamiento persistente y respáldalo. Ejecuta una sola instancia de Express con este almacén JSON. En un despliegue, usa HTTPS y configura `TRUST_PROXY_HOPS` solo si conoces la topología del proxy. `PORT` es opcional (por defecto, 3000). Con rutas relativas de datos, usa el comando anterior desde la raíz o indica una ruta absoluta.
 
+### PostgreSQL con Supabase
+
+1. En el SQL Editor de tu proyecto de Supabase, ejecuta `supabase/schema.sql`. La tabla es de uso exclusivo del servidor y no admite acceso con la clave publicable.
+2. Configura `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (o la clave heredada `SUPABASE_SERVICE_ROLE_KEY`) como secretos del servidor. Para desarrollo local, copia `.env.example` a `.env` (ignorado por Git) y usa `node --env-file=.env backend/server.mjs`. No incluyas la clave de servidor en Angular. La aplicación conserva su autenticación actual y no necesita `SUPABASE_PUBLISHABLE_KEY` ni `SUPABASE_JWKS_URL`.
+3. Si la tabla está vacía, el servidor crea la cuenta inicial y, solo con `DEMO_MODE=true`, las tiendas de prueba. Utiliza un proyecto aislado para las pruebas. Los datos JSON existentes no se migran al activar Supabase.
+
+Si no configuras ni la URL ni una clave de servidor, la aplicación sigue usando el archivo JSON. Una configuración parcial o un fallo de Supabase durante el inicio detiene el arranque en vez de escribir en otro almacén.
+
 ## Verificación
 
 ```sh
@@ -41,4 +49,4 @@ npm run build
 npm test
 ```
 
-Las pruebas levantan Express con su propia base temporal y comprueban el aislamiento entre tiendas, los dos roles, las importaciones, la plantilla, la persistencia y las rutas de Angular.
+Las pruebas levantan Express con su propia base temporal y comprueban el aislamiento entre tiendas, los dos roles, las importaciones, la plantilla, la persistencia y las rutas de Angular. Las pruebas del adaptador de Supabase simulan su API de datos y no necesitan credenciales.

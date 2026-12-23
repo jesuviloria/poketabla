@@ -8,7 +8,7 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
-import { newCode, openDatabase } from './data.mjs';
+import { newCode, openDatabase, openSupabaseDatabase } from './data.mjs';
 import { mergePlayers, readPlayers, standings, template } from './spreadsheet.mjs';
 
 const frontend = fileURLToPath(new URL('../frontend/dist/poketabla/browser/', import.meta.url));
@@ -33,8 +33,10 @@ const limit = (max, skipSuccessfulRequests = false) => rateLimit({
 });
 const upload = multer({ limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 2 } }).single('file');
 
-export function createApp({
+export async function createApp({
   dbPath = process.env.DATA_FILE || defaultDb,
+  supabaseUrl = process.env.SUPABASE_URL || '',
+  supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   demo = process.env.DEMO_MODE === 'true',
   ownerEmail = process.env.OWNER_EMAIL || (demo ? 'superadmin@poketabla.com' : ''),
   ownerPassword = process.env.OWNER_PASSWORD || (demo ? 'Admin123!' : ''),
@@ -42,21 +44,26 @@ export function createApp({
   trustProxy = Number(process.env.TRUST_PROXY_HOPS || 0)
 } = {}) {
   if (Buffer.byteLength(secret) < 32) throw new Error('Configura JWT_SECRET con al menos 32 bytes.');
-  const db = openDatabase(dbPath, demo, ownerEmail, ownerPassword);
+  if (Boolean(supabaseUrl) !== Boolean(supabaseKey)) {
+    throw new Error('Configura SUPABASE_URL y SUPABASE_SECRET_KEY (o SUPABASE_SERVICE_ROLE_KEY) juntos.');
+  }
+  const db = supabaseUrl ? await openSupabaseDatabase(supabaseUrl, supabaseKey, demo, ownerEmail, ownerPassword)
+    : openDatabase(dbPath, demo, ownerEmail, ownerPassword);
   const app = express();
+  app.locals.storageEngine = db.name;
   if (trustProxy > 0) app.set('trust proxy', trustProxy);
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   app.use(express.json({ limit: '32kb' }));
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-  const storeById = (id) => db.data.stores.find((store) => store.id === id);
-  const listTournaments = (storeId) => db.data.tournaments.filter((t) => t.storeId === storeId);
-  const directoryStore = ({ id, name, city }) => ({
-    id, name, city, tournamentCount: listTournaments(id).filter((t) => t.active).length
+  const storeById = (data, id) => data.stores.find((store) => store.id === id);
+  const listTournaments = (data, storeId) => data.tournaments.filter((t) => t.storeId === storeId);
+  const directoryStore = (data, { id, name, city }) => ({
+    id, name, city, tournamentCount: listTournaments(data, id).filter((t) => t.active).length
   });
-  const viewStore = (store, includeInactive) => ({
-    store: directoryStore(store),
-    tournaments: listTournaments(store.id).filter((t) => includeInactive || t.active)
+  const viewStore = (data, store, includeInactive) => ({
+    store: directoryStore(data, store),
+    tournaments: listTournaments(data, store.id).filter((t) => includeInactive || t.active)
       .map((t) => ({ ...tournamentInfo(t), players: standings(t.players) }))
   });
   const activeUser = (data, id, version) => {
@@ -67,25 +74,42 @@ export function createApp({
     }
     return user;
   };
-  const auth = (req, _res, next) => {
+  const auth = async (req, _res, next) => {
     let claims;
     try { claims = jwt.verify(req.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] ?? '', secret, { algorithms: ['HS256'] }); }
     catch { throw fail(401, 'Inicia sesión para continuar.'); }
-    req.user = activeUser(db.data, claims.sub, claims.version);
+    if (req.is('multipart/form-data')) req.pause();
+    req.snapshot = await db.read();
+    req.user = activeUser(req.snapshot, claims.sub, claims.version);
     next();
+  };
+  const requireOwner = (user) => {
+    if (user.role !== 'SUPER_ADMIN') throw fail(403, 'No tienes permiso para esta acción.');
   };
   const owner = (req, _res, next) => {
-    if (req.user.role !== 'SUPER_ADMIN') throw fail(403, 'No tienes permiso para esta acción.');
+    requireOwner(req.user);
     next();
   };
-  const storeScope = (req, _res, next) => {
-    if (req.user.role !== 'SUPER_ADMIN' && req.user.storeId !== req.params.id) {
+  const scopedStore = (data, user, id) => {
+    if (user.role !== 'SUPER_ADMIN' && user.storeId !== id) {
       throw fail(403, 'No tienes permiso para administrar esta tienda.');
     }
-    req.store = storeById(req.params.id);
-    if (!req.store) throw fail(404, 'No se encontró la tienda.');
+    const store = storeById(data, id);
+    if (!store) throw fail(404, 'No se encontró la tienda.');
+    return store;
+  };
+  const storeScope = (req, _res, next) => {
+    req.store = scopedStore(req.snapshot, req.user, req.params.id);
     next();
   };
+  const updateStore = (req, fn) => db.update((draft) => {
+    const store = scopedStore(draft, activeUser(draft, req.user.id, req.user.version), req.store.id);
+    return fn(draft, store);
+  });
+  const updateAsOwner = (req, fn) => db.update((draft) => {
+    requireOwner(activeUser(draft, req.user.id, req.user.version));
+    return fn(draft);
+  });
   const authorizedTournament = (data, id, user) => {
     const t = data.tournaments.find((entry) => entry.id === id);
     if (!t) throw fail(404, 'No se encontró el torneo.');
@@ -95,27 +119,32 @@ export function createApp({
     return t;
   };
   const tournamentScope = (req, _res, next) => {
-    authorizedTournament(db.data, req.params.id, req.user);
+    authorizedTournament(req.snapshot, req.params.id, req.user);
     next();
   };
 
   app.get('/api/config', (_req, res) => res.json({ demo }));
-  app.get('/api/stores', (_req, res) => res.json(db.data.stores.filter((store) => store.active).map(directoryStore)));
-  app.post('/api/stores/:id/standings', limit(20, true), (req, res) => {
-    const store = storeById(req.params.id);
+  app.get('/api/stores', async (_req, res) => {
+    const data = await db.read();
+    res.json(data.stores.filter((store) => store.active).map((store) => directoryStore(data, store)));
+  });
+  app.post('/api/stores/:id/standings', limit(20, true), async (req, res) => {
+    const data = await db.read();
+    const store = storeById(data, req.params.id);
     if (!store?.active) throw fail(404, 'No se encontró la tienda.');
     if (!sameCode(req.body?.code, store.code)) throw fail(403, 'El código de acceso no es correcto.');
-    res.json(viewStore(store, false));
+    res.json(viewStore(data, store, false));
   });
   app.post('/api/login', limit(15, true), async (req, res) => {
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string' || Buffer.byteLength(password) > 72) {
       throw fail(400, 'Ingresa un correo y una contraseña válidos.');
     }
-    const user = db.data.users.find((entry) => entry.email === email.trim().toLowerCase());
-    const valid = await bcrypt.compare(password, user?.hash ?? db.data.users[0].hash);
+    const data = await db.read();
+    const user = data.users.find((entry) => entry.email === email.trim().toLowerCase());
+    const valid = await bcrypt.compare(password, user?.hash ?? data.users[0].hash);
     if (!user?.active || !valid) throw fail(401, 'Correo o contraseña incorrectos.');
-    if (user.role === 'STORE_ADMIN' && !storeById(user.storeId)?.active) throw fail(403, 'La tienda no está activa.');
+    activeUser(await db.read(), user.id, user.version);
     const token = jwt.sign({ version: user.version }, secret, { algorithm: 'HS256', subject: user.id, expiresIn: '8h' });
     res.json({ token, user: userInfo(user) });
   });
@@ -123,19 +152,19 @@ export function createApp({
   app.use('/api/admin', auth);
   app.get('/api/admin/session', (req, res) => res.json(userInfo(req.user)));
   app.get('/api/admin/stores/:id', storeScope, (req, res) => {
-    res.json({ store: req.store, tournaments: listTournaments(req.store.id).map(tournamentInfo),
-      uploads: db.data.uploads.filter((entry) => entry.storeId === req.store.id).toReversed() });
+    res.json({ store: req.store, tournaments: listTournaments(req.snapshot, req.store.id).map(tournamentInfo),
+      uploads: req.snapshot.uploads.filter((entry) => entry.storeId === req.store.id).toReversed() });
   });
-  app.post('/api/admin/stores/:id/code', storeScope, (req, res) => {
+  app.post('/api/admin/stores/:id/code', storeScope, async (req, res) => {
     const code = newCode();
-    db.update((draft) => { draft.stores.find((store) => store.id === req.store.id).code = code; });
+    await updateStore(req, (_draft, store) => { store.code = code; });
     res.json({ code });
   });
-  app.put('/api/admin/stores/:id/tournaments', storeScope, (req, res) => {
+  app.put('/api/admin/stores/:id/tournaments', storeScope, async (req, res) => {
     const { id, active } = req.body ?? {};
     const name = required(req.body?.name, 'Nombre del torneo');
     if (typeof active !== 'boolean') throw fail(400, 'Selecciona el estado del torneo.');
-    const result = db.update((draft) => {
+    const result = await updateStore(req, (draft) => {
       const t = id ? draft.tournaments.find((item) => item.id === id && item.storeId === req.store.id)
         : { id: randomUUID(), storeId: req.store.id, players: [] };
       if (!t) throw fail(404, 'No se encontró el torneo.');
@@ -149,7 +178,7 @@ export function createApp({
     res.attachment('plantilla-poketabla.xlsx')
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(template());
   });
-  app.post('/api/admin/tournaments/:id/import', tournamentScope, upload, (req, res) => {
+  app.post('/api/admin/tournaments/:id/import', tournamentScope, upload, async (req, res) => {
     const { mode, forceDuplicate } = req.body ?? {};
     if (!['replace', 'accumulate'].includes(mode)) throw fail(400, 'Selecciona un modo de carga válido.');
     const extension = req.file ? extname(req.file.originalname).toLowerCase() : '';
@@ -157,7 +186,7 @@ export function createApp({
       throw fail(400, 'Selecciona un archivo .xlsx, .xls o .csv.');
     }
     const fileHash = createHash('sha256').update(req.file.buffer).digest('hex');
-    const entry = db.update((draft) => {
+    const entry = await db.update((draft) => {
       const user = activeUser(draft, req.user.id, req.user.version);
       const tournament = authorizedTournament(draft, req.params.id, user);
       if (mode === 'accumulate' && forceDuplicate !== 'true') {
@@ -182,8 +211,8 @@ export function createApp({
   });
 
   app.use('/api/superadmin', auth, owner);
-  app.get('/api/superadmin/dashboard', (_req, res) => {
-    const { stores, tournaments, users, uploads } = db.data;
+  app.get('/api/superadmin/dashboard', (req, res) => {
+    const { stores, tournaments, users, uploads } = req.snapshot;
     const activeStoreIds = new Set(stores.filter((store) => store.active).map((store) => store.id));
     const players = new Set(tournaments.flatMap((t) => t.players.map((p) => p.popId ? 'id:' + p.popId : 'name:' + p.name.toLowerCase())));
     res.json({ stores, users: users.filter((u) => u.role === 'STORE_ADMIN').map(userInfo), stats: {
@@ -191,12 +220,12 @@ export function createApp({
       players: players.size, uploads: uploads.length
     } });
   });
-  app.put('/api/superadmin/stores', (req, res) => {
+  app.put('/api/superadmin/stores', async (req, res) => {
     const { id, active } = req.body ?? {};
     const name = required(req.body?.name, 'Nombre de la tienda');
     const city = required(req.body?.city, 'Ciudad');
     if (typeof active !== 'boolean') throw fail(400, 'Selecciona el estado de la tienda.');
-    const store = db.update((draft) => {
+    const store = await updateAsOwner(req, (draft) => {
       const item = id ? draft.stores.find((s) => s.id === id) : { id: randomUUID(), code: newCode() };
       if (!item) throw fail(404, 'No se encontró la tienda.');
       Object.assign(item, { name, city, active });
@@ -205,14 +234,14 @@ export function createApp({
     });
     res.status(id ? 200 : 201).json(store);
   });
-  app.get('/api/superadmin/stores/:id/standings', storeScope, (req, res) => res.json(viewStore(req.store, true)));
+  app.get('/api/superadmin/stores/:id/standings', storeScope, (req, res) => res.json(viewStore(req.snapshot, req.store, true)));
   app.post('/api/superadmin/users', async (req, res) => {
     const email = required(req.body?.email, 'Correo electrónico', 254).toLowerCase();
     const name = required(req.body?.name, 'Nombre');
     const { storeId, password } = req.body ?? {};
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, 'Ingresa un correo válido.');
     const hash = await hashPassword(password);
-    const user = db.update((draft) => {
+    const user = await updateAsOwner(req, (draft) => {
       if (!draft.stores.some((s) => s.id === storeId)) throw fail(400, 'Selecciona una tienda válida.');
       if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
       const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0 };
@@ -225,7 +254,7 @@ export function createApp({
     const { active, password } = req.body ?? {};
     if (typeof active !== 'boolean' && password === undefined) throw fail(400, 'No se indicó ningún cambio.');
     const hash = password === undefined ? undefined : await hashPassword(password);
-    const result = db.update((draft) => {
+    const result = await updateAsOwner(req, (draft) => {
       const user = draft.users.find((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
       if (!user) throw fail(404, 'No se encontró el administrador de tienda.');
       if (typeof active === 'boolean') user.active = active;
@@ -235,8 +264,8 @@ export function createApp({
     });
     res.json(result);
   });
-  app.delete('/api/superadmin/users/:id', (req, res) => {
-    db.update((draft) => {
+  app.delete('/api/superadmin/users/:id', async (req, res) => {
+    await updateAsOwner(req, (draft) => {
       const index = draft.users.findIndex((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
       if (index === -1) throw fail(404, 'No se encontró el administrador de tienda.');
       draft.users.splice(index, 1);
@@ -273,5 +302,12 @@ function hashPassword(password) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
-  createApp().listen(port, '0.0.0.0', () => console.log('PokeTabla disponible en http://localhost:' + port));
+  try {
+    const app = await createApp();
+    console.log('Almacén de PokeTabla: ' + app.locals.storageEngine);
+    app.listen(port, '0.0.0.0', () => console.log('PokeTabla disponible en http://localhost:' + port));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
