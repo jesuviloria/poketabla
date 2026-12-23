@@ -159,9 +159,11 @@ test('La cookie HttpOnly restaura la sesión, tiene prioridad y se elimina al sa
   const me = await fetch(base + '/api/me', { headers });
   assert.equal(me.status, 200);
   assert.deepEqual(await me.json(), payload);
-  const crossSite = await fetch(base + '/api/logout', { method: 'POST', headers: { ...headers, 'Sec-Fetch-Site': 'same-site' } });
+  const crossSite = await fetch(base + '/api/logout', {
+    method: 'POST', headers: { ...headers, Origin: base, 'Sec-Fetch-Site': 'same-site' }
+  });
   assert.equal(crossSite.status, 403);
-  const logout = await fetch(base + '/api/logout', { method: 'POST', headers });
+  const logout = await fetch(base + '/api/logout', { method: 'POST', headers: { ...headers, Origin: base } });
   assert.equal(logout.status, 204);
   assert.match(logout.headers.get('set-cookie'), /^poketabla_session=; Path=\/; Expires=Thu, 01 Jan 1970/);
   assert.equal((await request('/me')).status, 401);
@@ -171,6 +173,27 @@ test('La cookie HttpOnly restaura la sesión, tiene prioridad y se elimina al sa
   });
   assert.equal(secure.status, 200);
   assert.match(secure.headers.get('set-cookie'), /; Secure;/);
+});
+
+test('La protección CSRF comprueba el origen y el referente en las mutaciones de la API', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const Cookie = 'poketabla_session=' + token;
+  const check = (headers) => fetch(base + '/api/logout', { method: 'POST', headers });
+  assert.equal((await check({ Cookie, Origin: base })).status, 204);
+  assert.equal((await check({ Cookie, Referer: base + '/superadmin' })).status, 204);
+  assert.equal((await check({ Cookie, Origin: 'https://app.example.test', 'X-Forwarded-Host': 'app.example.test, internal.test' })).status, 204);
+  assert.equal((await check({ Authorization: 'Bearer ' + token })).status, 204);
+  for (const headers of [
+    { Cookie, Origin: 'https://otro.example.test', Referer: base },
+    { Cookie, Referer: 'https://otro.example.test/panel' },
+    { Cookie, Origin: 'null', Referer: base },
+    { Cookie },
+    { Origin: 'https://otro.example.test' }
+  ]) {
+    const rejected = await check(headers);
+    assert.equal(rejected.status, 403);
+    assert.deepEqual(await rejected.json(), { error: 'Solicitud bloqueada por protección CSRF.' });
+  }
 });
 
 async function scores(code = 'PIKA2026') {
