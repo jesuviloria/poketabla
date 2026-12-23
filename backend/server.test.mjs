@@ -10,7 +10,7 @@ import { createApp } from './server.mjs';
 import { mergePlayers } from './spreadsheet.mjs';
 
 let dir, server, base, dbPath;
-const options = { demo: true };
+const options = { demo: true, supabaseUrl: '', supabaseKey: '' };
 const storeId = 'pokecenter';
 const tourId = storeId + '-1';
 const storeUrl = '/stores/' + storeId + '/standings';
@@ -21,7 +21,7 @@ let storeToken, ownerToken;
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'poketabla-test-'));
   dbPath = join(dir, 'test.json');
-  server = createApp({ ...options, dbPath }).listen(0, '127.0.0.1');
+  server = (await createApp({ ...options, dbPath })).listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = 'http://127.0.0.1:' + server.address().port;
 });
@@ -309,7 +309,7 @@ test('Los torneos activos aparecen en el directorio y regenerar invalida el cód
   assert.notEqual(code, 'PIKA2026');
   assert.equal((await request(storeUrl, 'POST', { code: 'PIKA2026' })).status, 403);
   assert.equal((await scores(code)).tournaments.length, 2);
-  const reopened = createApp({ ...options, dbPath }).listen(0, '127.0.0.1');
+  const reopened = (await createApp({ ...options, dbPath })).listen(0, '127.0.0.1');
   try {
     await once(reopened, 'listening');
     const result = await fetch('http://127.0.0.1:' + reopened.address().port + '/api' + storeUrl, {

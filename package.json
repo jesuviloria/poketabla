@@ -9,5 +9,8 @@
     "typecheck": "npm run typecheck --workspace frontend",
     "start": "npm run start --workspace backend",
     "test": "npm test --workspace backend"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0"
   }
 }

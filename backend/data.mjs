@@ -1,6 +1,7 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 
 export const newCode = () => randomBytes(8).toString('hex').toUpperCase();
@@ -55,13 +56,63 @@ export function openDatabase(path, demo, email, password) {
     write(current);
   }
   return {
-    get data() { return current; },
+    name: 'JSON file store',
+    read() { return current; },
     update(fn) {
       const draft = structuredClone(current);
       const result = fn(draft);
       write(draft);
       current = draft;
       return result;
+    }
+  };
+}
+
+function storageError(error) {
+  if (['PGRST205', '42P01'].includes(error?.code)) {
+    return new Error('No se encontró la tabla de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.');
+  }
+  return new Error('No se pudo acceder al almacén de Supabase. Revisa la configuración del servidor y los permisos de la tabla.');
+}
+
+export async function openSupabaseDatabase(url, key, demo, email, password) {
+  let client;
+  try {
+    client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
+  } catch {
+    throw new Error('Configura una URL válida de Supabase y su clave de servidor.');
+  }
+  const table = () => client.from('poketabla_state');
+  const load = async () => {
+    const { data, error } = await table().select('state,revision').eq('id', 1).maybeSingle();
+    if (error) throw storageError(error);
+    return data;
+  };
+  if (!(await load())) {
+    const { error } = await table().upsert(
+      { id: 1, state: seed(demo, email, password), revision: randomUUID() },
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+    if (error) throw storageError(error);
+  }
+  const read = async () => {
+    const row = await load();
+    if (!row) throw storageError();
+    return row;
+  };
+  return {
+    name: 'Supabase',
+    async read() { return (await read()).state; },
+    async update(fn) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const { state, revision } = await read();
+        const result = fn(state);
+        const { data, error } = await table().update({ state, revision: randomUUID() })
+          .eq('id', 1).eq('revision', revision).select('id').maybeSingle();
+        if (error) throw storageError(error);
+        if (data) return result;
+      }
+      throw Object.assign(new Error('No se pudo guardar el cambio por actividad simultánea. Inténtalo de nuevo.'), { status: 503 });
     }
   };
 }
