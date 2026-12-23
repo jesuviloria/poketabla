@@ -8,9 +8,10 @@ import { after, before, test } from 'node:test';
 import XLSX from 'xlsx';
 import { createApp } from '../src/app.mjs';
 import { mergePlayers } from '../src/domain/spreadsheet.mjs';
+import { createLocationService } from '../src/services/csc.mjs';
 
 let dir, server, base, dbPath;
-const options = { demo: true, supabaseUrl: '', supabaseKey: '' };
+const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '' };
 const storeId = 'pokecenter';
 const tourId = storeId + '-1';
 const storeUrl = '/stores/' + storeId + '/standings';
@@ -40,6 +41,98 @@ function request(path, method = 'GET', body, token) {
   }
   return fetch(base + '/api' + path, { method, headers, body });
 }
+
+test('País, departamento y ciudad se pueden consultar sin clave de Country State City', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const lookup = (path) => request(path, 'GET', undefined, token);
+  const locations = '/locations/countries';
+  const countries = await lookup(locations);
+  assert.equal(countries.status, 200);
+  assert.ok((await countries.json()).some(({ code, name }) => code === 'CO' && name === 'Colombia'));
+  const states = await lookup(locations + '/co/states');
+  assert.equal(states.status, 200);
+  assert.ok((await states.json()).some(({ code, name }) => code === 'ANT' && name === 'Antioquia'));
+  const cities = await lookup(locations + '/CO/states/ANT/cities');
+  assert.equal(cities.status, 200);
+  assert.ok((await cities.json()).some(({ name }) => name === 'Medellín'));
+  const empty = await lookup(locations + '/CO/states/ZZZ/cities');
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), []);
+  assert.equal((await lookup(locations + '/COL/states')).status, 400);
+  assert.equal((await lookup(locations + '/CO/states/%2f/cities')).status, 400);
+});
+
+test('Solo el superadministrador puede consultar el catálogo de ubicaciones', async () => {
+  const token = await login('admin@pokecenter.com', 'Tienda123!', 'STORE_ADMIN');
+  for (const path of ['/countries', '/countries/CO/states', '/countries/CO/states/ANT/cities']) {
+    assert.equal((await request('/locations' + path)).status, 401);
+    assert.equal((await request('/locations' + path, 'GET', undefined, token)).status, 403);
+  }
+});
+
+test('Country State City usa la clave solo en el servidor, comparte solicitudes y permite reintentar', async () => {
+  let calls = 0;
+  const service = createLocationService('test-key', async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://api.countrystatecity.in/v1/countries/CO/states');
+    assert.equal(options.headers['X-CSCAPI-KEY'], 'test-key');
+    assert.equal(options.redirect, 'error');
+    return Response.json([{ id: 1, name: 'Antioquia', iso2: 'ANT' }], { status: calls === 1 ? 503 : 200 });
+  });
+  await assert.rejects(service.states('CO'), { status: 503 });
+  const expected = [{ name: 'Antioquia', code: 'ANT' }];
+  assert.deepEqual(await Promise.all([service.states('CO'), service.states('CO')]), [expected, expected]);
+  assert.deepEqual(await service.states('CO'), expected);
+  assert.equal(calls, 2);
+});
+
+test('Country State City interpreta 404 de estados y ciudades como listas vacías', async () => {
+  const calls = [];
+  const service = createLocationService('test-key', async (url) => {
+    calls.push(new URL(url).pathname);
+    return new Response(null, { status: 404 });
+  });
+  assert.deepEqual(await service.states('SG'), []);
+  assert.deepEqual(await service.cities('CO', 'ANT'), []);
+  assert.deepEqual(await service.states('SG'), []);
+  await assert.rejects(service.countries(), { status: 503 });
+  assert.deepEqual(calls, ['/v1/countries/SG/states', '/v1/countries/CO/states/ANT/cities', '/v1/countries']);
+});
+
+test('Se puede crear una tienda de un país sin departamento con una ciudad escrita a mano', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const input = { name: 'Tienda sin departamento', country: 'Singapore', countryCode: 'SG', city: 'Singapore', active: false };
+  const created = await request('/superadmin/stores', 'POST', { ...input, state: '', stateCode: '' }, token);
+  assert.equal(created.status, 201);
+  const { id, code, ...store } = await created.json();
+  assert.deepEqual(store, input);
+});
+
+test('La ubicación se guarda al crear y editar y no se pierde con el endpoint anterior', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const location = { country: 'Colombia', countryCode: 'CO', state: 'Antioquia', stateCode: 'ANT', city: 'Medellín', place: 'Centro' };
+  const input = { name: 'Tienda con ubicación', active: true, ...location };
+  assert.equal((await request('/superadmin/stores', 'POST', input)).status, 401);
+  assert.equal((await request('/superadmin/stores', 'POST', { ...input, countryCode: 'COL' }, token)).status, 400);
+  const created = await request('/superadmin/stores', 'POST', input, token);
+  assert.equal(created.status, 201);
+  const { id, code, ...store } = await created.json();
+  assert.deepEqual(store, input);
+  const updated = await request('/superadmin/stores/' + id, 'PUT', { ...input, place: 'Local 2' }, token);
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).place, 'Local 2');
+  const legacy = await request('/superadmin/stores', 'PUT', { id, name: input.name, city: input.city, active: true }, token);
+  assert.equal(legacy.status, 200);
+  for (const publicStore of [
+    (await (await request('/stores')).json()).find((entry) => entry.id === id),
+    (await (await request('/stores/' + id + '/standings', 'POST', { code })).json()).store
+  ]) {
+    assert.deepEqual(publicStore, { ...location, name: input.name, id, place: 'Local 2', tournamentCount: 0 });
+  }
+  const clear = await request('/superadmin/stores/' + id, 'PUT', { ...input, place: '', active: false }, token);
+  assert.equal(clear.status, 200);
+  assert.ok(!('place' in await clear.json()));
+});
 
 async function login(email, password, role) {
   const res = await request('/login', 'POST', { email, password });

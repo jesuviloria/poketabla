@@ -8,6 +8,7 @@ export function runtimeConfig({
   dbPath = process.env.DATA_FILE || defaultDb,
   supabaseUrl = process.env.SUPABASE_URL || '',
   supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  cscApiKey = process.env.CSC_API_KEY || '',
   demo = process.env.DEMO_MODE === 'true',
   ownerEmail = process.env.OWNER_EMAIL || (demo ? 'superadmin@poketabla.com' : ''),
   ownerPassword = process.env.OWNER_PASSWORD || (demo ? 'Admin123!' : ''),
@@ -18,5 +19,5 @@ export function runtimeConfig({
   if (Boolean(supabaseUrl) !== Boolean(supabaseKey)) {
     throw new Error('Configura SUPABASE_URL y SUPABASE_SECRET_KEY (o SUPABASE_SERVICE_ROLE_KEY) juntos.');
   }
-  return { dbPath, supabaseUrl, supabaseKey, demo, ownerEmail, ownerPassword, secret, trustProxy };
+  return { dbPath, supabaseUrl, supabaseKey, cscApiKey, demo, ownerEmail, ownerPassword, secret, trustProxy };
 }

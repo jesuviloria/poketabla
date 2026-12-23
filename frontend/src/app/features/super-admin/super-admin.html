@@ -29,7 +29,9 @@
           </ng-template>
           <ng-template #body let-entry>
             <tr>
-              <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ entry.city }}</p></td>
+              <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ locationLabel(entry) }}</p>
+                @if (entry.place) { <p class="cell-meta break-word">{{ entry.place }}</p> }
+              </td>
               <td><p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activa' : 'Inactiva'" /></td>
               <td><div class="row">
                 <code aria-label="Código de acceso">{{ entry.code }}</code>
@@ -85,10 +87,41 @@
             @if (storeFields.controls.name.touched && storeFields.controls.name.invalid) { <small>Escribe el nombre de la tienda.</small> }
           </div>
           <div class="field">
-            <label for="store-city">Ciudad</label>
-            <input pInputText id="store-city" formControlName="city" maxlength="120" required />
+            <label id="store-country-label" for="store-country">País</label>
+            <p-select inputId="store-country" ariaLabelledBy="store-country-label" formControlName="countryCode"
+              [options]="countries()" optionLabel="name" optionValue="code" [filter]="true" filterPlaceholder="Buscar país"
+              placeholder="Selecciona un país" [loading]="locationBusy() && !countries().length" appendTo="body" (onChange)="changeCountry()" />
+          </div>
+          <div class="field">
+            <label id="store-state-label" for="store-state">Estado / Departamento</label>
+            <p-select inputId="store-state" ariaLabelledBy="store-state-label" formControlName="stateCode"
+              [options]="states()" optionLabel="name" optionValue="code" [filter]="true" filterPlaceholder="Buscar estado o departamento"
+              [placeholder]="storeFields.controls.countryCode.value && !locationBusy() && !states().length
+                ? 'Sin estados o departamentos disponibles' : 'Selecciona un estado o departamento'"
+              [readonly]="!states().length" appendTo="body" (onChange)="changeState()" />
+          </div>
+          <div class="field">
+            <label id="store-city-label" for="store-city">Ciudad</label>
+            @if (cities().length || (!editingStoreId() && !storeFields.controls.countryCode.value) ||
+                (states().length && !storeFields.controls.stateCode.value) || (locationBusy() && storeFields.controls.countryCode.value)) {
+              <p-select inputId="store-city" ariaLabel="Ciudad" formControlName="city"
+                [options]="cities()" optionLabel="name" optionValue="name" [filter]="true" filterPlaceholder="Buscar ciudad"
+                placeholder="Selecciona o escribe una ciudad" [editable]="!!cities().length" [maxlength]="120"
+                [readonly]="!cities().length" appendTo="body" />
+            } @else {
+              <input pInputText id="store-city" formControlName="city" maxlength="120" required />
+            }
             @if (storeFields.controls.city.touched && storeFields.controls.city.invalid) { <small>Escribe la ciudad.</small> }
           </div>
+          <div class="field">
+            <label for="store-place">Lugar / Dirección</label>
+            <input pInputText id="store-place" formControlName="place" maxlength="240" />
+          </div>
+          @if (locationError()) {
+            <div class="error row between" role="alert">{{ locationError() }}
+              <p-button type="button" label="Reintentar ubicaciones" variant="text" (onClick)="loadLocations()" />
+            </div>
+          }
           <div class="row">
             <p-toggleswitch inputId="store-active" formControlName="active" />
             <label for="store-active">Tienda activa</label>
@@ -96,7 +129,7 @@
           @if (storeError()) { <p class="error" role="alert">{{ storeError() }}</p> }
           <div class="row actions">
             <p-button [label]="editingStoreId() ? 'Cancelar edición' : 'Cancelar'" variant="text" [disabled]="busy()" (onClick)="storeOpen.set(false)" />
-            <p-button type="submit" [label]="editingStoreId() ? 'Guardar tienda' : 'Crear tienda'" [loading]="busy()" [disabled]="storeFields.invalid" />
+            <p-button type="submit" [label]="editingStoreId() ? 'Guardar tienda' : 'Crear tienda'" [loading]="busy()" [disabled]="!canSaveStore()" />
           </div>
         </form>
       }
