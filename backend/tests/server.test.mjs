@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ import { mergePlayers } from '../src/domain/spreadsheet.mjs';
 import { createLocationService } from '../src/services/csc.mjs';
 
 let dir, server, base, dbPath;
-const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '' };
+const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '', resendApiKey: '' };
 const storeId = 'pokecenter';
 const tourId = storeId + '-1';
 const storeUrl = '/stores/' + storeId + '/standings';
@@ -144,6 +144,18 @@ async function login(email, password, role) {
   assert.ok(token);
   assert.ok(!('hash' in user));
   return token;
+}
+
+async function changePassword(token, currentPassword, newPassword) {
+  const result = await request('/change-password', 'POST', { currentPassword, newPassword }, token);
+  assert.equal(result.status, 200);
+  const session = result.headers.get('set-cookie');
+  assert.match(session, /; HttpOnly; SameSite=Lax/);
+  const newToken = session.match(/^poketabla_session=([^;]+)/)?.[1];
+  assert.ok(newToken && newToken !== token);
+  const { user } = await result.json();
+  assert.equal(user.mustChangePassword, false);
+  return newToken;
 }
 
 test('La cookie HttpOnly restaura la sesión, tiene prioridad y se elimina al salir', async () => {
@@ -491,10 +503,28 @@ test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para
   assert.equal(created.status, 201);
   const user = await created.json();
   assert.equal(user.storeId, store.id);
+  assert.equal(user.mustChangePassword, true);
   assert.equal((await request('/superadmin/users', 'POST', account, ownerToken)).status, 409);
-  const token = await login(account.email, account.password, 'STORE_ADMIN');
+  const temporary = await login(account.email, account.password, 'STORE_ADMIN');
+  assert.equal((await (await request('/me', 'GET', undefined, temporary)).json()).user.mustChangePassword, true);
+  for (const panel of ['/admin/stores/' + store.id, '/superadmin/dashboard']) {
+    const blocked = await request(panel, 'GET', undefined, temporary);
+    assert.equal(blocked.status, 403);
+    assert.deepEqual(await blocked.json(), { error: 'Debes cambiar tu contraseña temporal antes de continuar.' });
+  }
+  for (const [currentPassword, newPassword] of [
+    ['NoEsLaClave!', 'MiClavePrivada!'], [account.password, account.password], [account.password, 'Corta']
+  ]) {
+    assert.equal((await request('/change-password', 'POST', { currentPassword, newPassword }, temporary)).status, 400);
+  }
+  const token = await changePassword(temporary, account.password, 'MiClavePrivada!');
+  assert.equal((await request('/me', 'GET', undefined, temporary)).status, 401);
   assert.equal((await request('/admin/stores/' + store.id, 'GET', undefined, token)).status, 200);
-  assert.equal((await request('/superadmin/users/' + user.id, 'PATCH', { password: 'OtraClave2026!' }, ownerToken)).status, 200);
+  const audit = await (await request('/superadmin/audit-logs', 'GET', undefined, ownerToken)).json();
+  assert.deepEqual(audit.find(({ action, targetId }) => action === 'auth.password_change' && targetId === user.id)?.details, {});
+  const reassigned = await request('/superadmin/users/' + user.id, 'PATCH', { password: 'OtraClave2026!' }, ownerToken);
+  assert.equal(reassigned.status, 200);
+  assert.equal((await reassigned.json()).mustChangePassword, true);
   assert.equal((await request('/admin/session', 'GET', undefined, token)).status, 401);
   assert.equal((await request('/superadmin/users/' + user.id, 'PATCH', { active: false }, ownerToken)).status, 200);
   assert.equal((await request('/login', 'POST', { email: account.email, password: 'OtraClave2026!' })).status, 401);
@@ -502,6 +532,73 @@ test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para
   assert.equal((await request('/superadmin/stores', 'PUT', { ...store, active: false }, ownerToken)).status, 200);
   assert.ok(!(await (await request('/stores')).json()).some((item) => item.id === store.id));
   assert.equal((await request('/stores/' + store.id + '/standings', 'POST', { code: store.code })).status, 404);
+});
+
+test('La recuperación de contraseña no revela cuentas y usa enlaces privados, con caducidad y de un solo uso', async (t) => {
+  const account = { storeId, name: 'Cuenta recuperación', email: 'recuperacion@example.test', password: 'ClaveTemporal!' };
+  const created = await request('/superadmin/users', 'POST', account, ownerToken);
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const path = '/superadmin/users/' + id + '/reset-link';
+  assert.equal((await request(path, 'POST')).status, 401);
+  assert.equal((await request(path, 'POST', undefined, storeToken)).status, 403);
+  const temporary = await login(account.email, account.password, 'STORE_ADMIN');
+
+  const found = await request('/forgot-password', 'POST', { email: account.email.toUpperCase() });
+  const unknown = await request('/forgot-password', 'POST', { email: 'desconocido@example.test' });
+  assert.equal(found.status, 200);
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(await found.json(), await unknown.json());
+  const dashboardUser = async () => (await (await request('/superadmin/dashboard', 'GET', undefined, ownerToken)).json())
+    .users.find((entry) => entry.id === id);
+  assert.ok((await dashboardUser()).passwordResetRequestedAt);
+  const generate = async () => {
+    const result = await request(path, 'POST', undefined, ownerToken);
+    assert.equal(result.status, 200);
+    const { resetPath, expiresAt } = await result.json();
+    assert.match(resetPath, /^\/restablecer-contrasena\?token=[a-f0-9]{64}$/);
+    return { token: resetPath.split('=')[1], expiresAt };
+  };
+  const reset = (token, newPassword = 'MiClaveRecuperada!') => request('/reset-password', 'POST', { token, newPassword });
+  const expired = await generate();
+  assert.equal((await dashboardUser()).passwordResetRequestedAt, null);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(expired.expiresAt) });
+  try { assert.equal((await reset(expired.token)).status, 400); }
+  finally { t.mock.timers.reset(); }
+  const { token } = await generate();
+  const persisted = await readFile(dbPath, 'utf8');
+  assert.ok(!persisted.includes(token));
+  assert.match(JSON.parse(persisted).users.find((entry) => entry.id === id).passwordResetTokenHash, /^[a-f0-9]{64}$/);
+  assert.equal((await reset(token, 'Corta')).status, 400);
+  const samePassword = await reset(token, account.password);
+  assert.equal(samePassword.status, 400);
+  assert.deepEqual(await samePassword.json(), { error: 'La nueva contraseña debe ser diferente a la contraseña actual.' });
+  assert.equal((await dashboardUser()).mustChangePassword, true);
+  assert.equal((await reset(token)).status, 200);
+  assert.equal((await reset(token)).status, 400);
+  assert.equal((await request('/me', 'GET', undefined, temporary)).status, 401);
+  assert.equal((await request('/login', 'POST', { email: account.email, password: account.password })).status, 401);
+  const newSession = await login(account.email, 'MiClaveRecuperada!', 'STORE_ADMIN');
+  assert.equal((await request('/admin/stores/' + storeId, 'GET', undefined, newSession)).status, 200);
+  assert.equal((await dashboardUser()).mustChangePassword, false);
+  const audit = await (await request('/superadmin/audit-logs', 'GET', undefined, ownerToken)).json();
+  for (const action of ['auth.password_reset_request', 'auth.password_reset_link', 'auth.password_reset_complete']) {
+    assert.ok(audit.some((entry) => entry.action === action && entry.targetId === id));
+  }
+  assert.ok(!JSON.stringify(audit).includes(token));
+});
+
+test('La solicitud de recuperación no modifica ni registra eventos para el superadministrador', async () => {
+  const before = await readFile(dbPath, 'utf8');
+  const owner = JSON.parse(before).users.find((user) => user.role === 'SUPER_ADMIN' && user.active);
+  assert.ok(owner);
+
+  const result = await request('/forgot-password', 'POST', { email: owner.email });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), {
+    message: 'Si el correo está registrado, se envió la solicitud al administrador general.'
+  });
+  assert.ok((await readFile(dbPath, 'utf8')) === before, 'No se debe modificar el estado ni la auditoría.');
 });
 
 test('Los torneos activos aparecen en el directorio y regenerar invalida el código anterior', async () => {
@@ -542,7 +639,7 @@ test('Revocar una cuenta durante una carga impide publicar resultados o cambios 
   const created = await request('/superadmin/users', 'POST', account, ownerToken);
   assert.equal(created.status, 201);
   const { id } = await created.json();
-  const token = await login(account.email, account.password, 'STORE_ADMIN');
+  const token = await changePassword(await login(account.email, account.password, 'STORE_ADMIN'), account.password, 'ClaveDeRevocacion!');
   const before = await (await request('/admin/stores/' + storeId, 'GET', undefined, ownerToken)).json();
   const boundary = 'poketabla-upload-test';
   const firstChunk = Promise.withResolvers();

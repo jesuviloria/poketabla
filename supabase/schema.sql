@@ -29,9 +29,16 @@ create table if not exists public.users (
   store_id text references public.stores(id) on delete set null,
   active boolean not null,
   version integer not null default 0,
+  must_change_password boolean not null default false,
   created_at timestamptz not null default now(),
   sort_order integer not null
 );
+
+alter table public.users add column if not exists must_change_password boolean not null default false;
+alter table public.users
+  add column if not exists password_reset_token_hash text,
+  add column if not exists password_reset_expires_at timestamptz,
+  add column if not exists password_reset_requested_at timestamptz;
 
 create table if not exists public.tournaments (
   id text primary key,
@@ -138,7 +145,9 @@ returns jsonb language sql stable set search_path = '' as $$
       )) order by s.sort_order) from public.stores s), '[]'::jsonb),
       'users', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
         'id', u.id, 'email', u.email, 'name', u.name, 'hash', u.password_hash, 'role', u.role,
-        'storeId', u.store_id, 'active', u.active, 'version', u.version
+        'storeId', u.store_id, 'active', u.active, 'version', u.version, 'mustChangePassword', u.must_change_password,
+        'passwordResetTokenHash', u.password_reset_token_hash, 'passwordResetExpiresAt', u.password_reset_expires_at,
+        'passwordResetRequestedAt', u.password_reset_requested_at
       )) order by u.sort_order) from public.users u), '[]'::jsonb),
       'tournaments', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
         'id', t.id, 'storeId', t.store_id, 'name', t.name, 'active', t.active, 'format', t.format, 'season', t.season,
@@ -192,15 +201,22 @@ begin
     is distinct from (excluded.name, excluded.city, excluded.access_code, excluded.active, excluded.sort_order, excluded.country,
       excluded.country_code, excluded.state, excluded.state_code, excluded.place, excluded.card_image);
 
-  insert into public.users as target (id, email, name, password_hash, role, store_id, active, version, sort_order)
+  insert into public.users as target (id, email, name, password_hash, role, store_id, active, version, sort_order, must_change_password,
+    password_reset_token_hash, password_reset_expires_at, password_reset_requested_at)
     select u->>'id', u->>'email', u->>'name', u->>'hash', u->>'role', u->>'storeId', (u->>'active')::boolean,
-      (u->>'version')::integer, ord
+      (u->>'version')::integer, ord, coalesce((u->>'mustChangePassword')::boolean, false),
+      u->>'passwordResetTokenHash', (u->>'passwordResetExpiresAt')::timestamptz, (u->>'passwordResetRequestedAt')::timestamptz
     from jsonb_array_elements(p_state->'users') with ordinality as entries(u, ord)
   on conflict (id) do update set email = excluded.email, name = excluded.name, password_hash = excluded.password_hash,
-    role = excluded.role, store_id = excluded.store_id, active = excluded.active, version = excluded.version, sort_order = excluded.sort_order
-  where (target.email, target.name, target.password_hash, target.role, target.store_id, target.active, target.version, target.sort_order)
+    role = excluded.role, store_id = excluded.store_id, active = excluded.active, version = excluded.version,
+    sort_order = excluded.sort_order, must_change_password = excluded.must_change_password,
+    password_reset_token_hash = excluded.password_reset_token_hash, password_reset_expires_at = excluded.password_reset_expires_at,
+    password_reset_requested_at = excluded.password_reset_requested_at
+  where (target.email, target.name, target.password_hash, target.role, target.store_id, target.active, target.version, target.sort_order,
+      target.must_change_password, target.password_reset_token_hash, target.password_reset_expires_at, target.password_reset_requested_at)
     is distinct from (excluded.email, excluded.name, excluded.password_hash, excluded.role, excluded.store_id,
-      excluded.active, excluded.version, excluded.sort_order);
+      excluded.active, excluded.version, excluded.sort_order, excluded.must_change_password, excluded.password_reset_token_hash,
+      excluded.password_reset_expires_at, excluded.password_reset_requested_at);
 
   insert into public.tournaments as target (id, store_id, name, format, season, active, sort_order)
     select t->>'id', t->>'storeId', t->>'name', t->>'format', t->>'season', (t->>'active')::boolean, ord

@@ -27,6 +27,18 @@ export class AuthService {
     this.clear();
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    const session = this.session();
+    try {
+      const { user } = await this.request<{ user: User }>('POST', '/change-password', { currentPassword, newPassword });
+      this.session.set(user);
+      return user;
+    } catch (error) {
+      this.recoverSession(error, session);
+      throw error;
+    }
+  }
+
   clear() {
     this.session.set(undefined);
   }
@@ -50,4 +62,6 @@ export class AuthService {
   }
 }
 
-export const adminHome = (user: User) => user.role === 'SUPER_ADMIN' ? '/superadmin' : '/admin';
+export const passwordChangePath = '/cambiar-contrasena';
+export const adminHome = (user: User) => user.mustChangePassword ? passwordChangePath
+  : user.role === 'SUPER_ADMIN' ? '/superadmin' : '/admin';

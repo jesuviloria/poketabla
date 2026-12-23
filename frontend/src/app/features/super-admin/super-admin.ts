@@ -33,6 +33,11 @@ interface AuditEntry {
 
 const auditActions = new Map([
   ['auth.login', 'Inicio de sesión'],
+  ['auth.password_change', 'Cambio de contraseña'],
+  ['auth.password_reset_request', 'Solicitud de recuperación'],
+  ['auth.password_reset_email', 'Envío de correo de recuperación'],
+  ['auth.password_reset_link', 'Generación de enlace de recuperación'],
+  ['auth.password_reset_complete', 'Recuperación de contraseña'],
   ['store.create', 'Creación de tienda'],
   ['store.update', 'Edición de tienda'],
   ['user.create', 'Creación de cuenta'],
@@ -74,6 +79,7 @@ export class SuperAdmin {
   readonly storeOpen = signal(false);
   readonly userOpen = signal(false);
   readonly resetUser = signal<User | null>(null);
+  readonly recoveryLink = signal<{ url: string; expiresAt: string } | null>(null);
   readonly dialogStyle = { width: 'min(92vw, 480px)' };
   readonly storeFields = this.forms.group({
     name: ['', nonBlank], countryCode: '', stateCode: '', city: ['', nonBlank], place: '', active: true
@@ -209,10 +215,30 @@ export class SuperAdmin {
 
   async copyCode(code: string) {
     this.messages.clear('store-code');
-    let copied = true;
-    try { await navigator.clipboard.writeText(code); }
-    catch { copied = this.clipboard.copy(code); }
+    const copied = await this.copyText(code);
     this.notify(copied ? 'Código copiado.' : 'No se pudo copiar el código. Selecciónalo y cópialo manualmente.',
+      copied ? 'success' : 'error');
+  }
+
+  private async copyText(value: string) {
+    try { await navigator.clipboard.writeText(value); return true; }
+    catch { return this.clipboard.copy(value); }
+  }
+
+  generateRecoveryLink(entry: User) {
+    void this.run(async () => {
+      const { resetPath, expiresAt } = await this.api.request<{ resetPath: string; expiresAt: string }>(
+        'POST', '/superadmin/users/' + encodeURIComponent(entry.id) + '/reset-link');
+      this.recoveryLink.set({ url: new URL(resetPath, window.location.origin).href, expiresAt });
+      this.dashboard.update((data) => data && ({
+        ...data, users: data.users.map((user) => user.id === entry.id ? { ...user, passwordResetRequestedAt: null } : user)
+      }));
+    });
+  }
+
+  async copyRecoveryLink(url: string) {
+    const copied = await this.copyText(url);
+    this.notify(copied ? 'Enlace copiado.' : 'No se pudo copiar el enlace. Selecciónalo y cópialo manualmente.',
       copied ? 'success' : 'error');
   }
 
@@ -251,7 +277,7 @@ export class SuperAdmin {
     this.resetUser.set(entry ?? null);
   }
 
-  reset(entry: User) { this.updateUser(entry, { password: this.newPassword }, 'Contraseña actualizada.'); }
+  reset(entry: User) { this.updateUser(entry, { password: this.newPassword }, 'Contraseña temporal asignada.'); }
 
   private updateUser(entry: User, changes: { password?: string; active?: boolean }, notice: string) {
     void this.run(async () => {

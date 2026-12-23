@@ -5,6 +5,7 @@ export interface ManagedStore extends StoreLocation { id: string; name: string; 
 export interface User {
   id: string; name: string; email: string; active: boolean;
   role: 'SUPER_ADMIN' | 'STORE_ADMIN'; storeId?: string;
+  mustChangePassword: boolean; passwordResetRequestedAt: string | null;
 }
 export interface Player {
   position: number; name: string; popId: string; category: string;

@@ -4,11 +4,14 @@
     <div><p class="eyebrow">Administración de tienda</p>
       <h1 class="page-title">{{ panel()?.store?.name ?? 'Panel de tienda' }}</h1>
       <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
-    @if (panel()?.store; as store) {
-      @if (store.active) {
-        <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
+    <div class="row">
+      <a pButton outlined routerLink="/cambiar-contrasena">Cambiar contraseña</a>
+      @if (panel()?.store; as store) {
+        @if (store.active) {
+          <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
+        }
       }
-    }
+    </div>
   </div>
   @if (accessNotice(); as message) { <p class="status" role="status">{{ message }}</p> }
   @if (pageFeedback(); as feedback) {
