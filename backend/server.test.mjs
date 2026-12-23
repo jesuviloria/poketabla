@@ -131,6 +131,19 @@ test('Las hojas vacías, columnas ausentes y puntos inválidos no cambian las ta
   assert.deepEqual(await scores(), before);
 });
 
+test('El CSV UTF-8 sin BOM conserva los acentos en la clasificación publicada', async () => {
+  const tournamentId = storeId + '-2';
+  const form = new FormData();
+  form.set('mode', 'replace');
+  form.set('file', new Blob(['Jugador,Categoría,Puntos\nAna Móvil,Sénior,12\n']), 'resultados.csv');
+  const res = await request('/admin/tournaments/' + tournamentId + '/import', 'POST', form, storeToken);
+  assert.equal(res.status, 201);
+  const { tournaments } = await scores();
+  const [player] = tournaments.find((tournament) => tournament.id === tournamentId).players;
+  assert.equal(player.name, 'Ana Móvil');
+  assert.equal(player.category, 'Sénior');
+});
+
 test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para soporte', async () => {
   ownerToken = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
   const supportUrl = '/superadmin/stores/' + storeId + '/standings';

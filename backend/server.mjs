@@ -144,12 +144,13 @@ export function createApp({
   app.post('/api/admin/tournaments/:id/import', tournamentScope, upload, (req, res) => {
     const { mode } = req.body ?? {};
     if (!['replace', 'accumulate'].includes(mode)) throw fail(400, 'Selecciona un modo de carga válido.');
-    if (!req.file || !['.xlsx', '.xls', '.csv'].includes(extname(req.file.originalname).toLowerCase())) {
+    const extension = req.file ? extname(req.file.originalname).toLowerCase() : '';
+    if (!req.file || !['.xlsx', '.xls', '.csv'].includes(extension)) {
       throw fail(400, 'Selecciona un archivo .xlsx, .xls o .csv.');
     }
     let rows, players;
     try {
-      rows = readPlayers(req.file.buffer);
+      rows = readPlayers(req.file.buffer, extension);
       const current = db.data.tournaments.find((t) => t.id === req.tournament.id);
       players = mergePlayers(mode === 'replace' ? [] : current.players, rows, mode === 'accumulate');
     } catch (error) { throw fail(400, error.message); }
