@@ -41,6 +41,7 @@ export function readPlayers(buffer, extension) {
     const matched = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
       [key, labels.findIndex((label) => aliases.includes(label))]));
     if (matched.name >= 0 && matched.points >= 0) {
+      if (matched.popId < 0) matched.popId = labels.indexOf('id');
       columns = matched;
       headerIndex = index;
       break;

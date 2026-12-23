@@ -97,7 +97,6 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
 })
 export class Standings {
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
   private readonly api = inject(Api);
   private readonly sort = viewChild(MatSort);
   private readonly router = inject(Router);

@@ -119,7 +119,7 @@ test('El administrador de tienda descarga la plantilla y solo administra su tien
 
 test('Excel reemplaza, CSV acumula por POP ID o nombre y el historial registra ambos', async () => {
   const res = await fileImport('replace', [
-    ['Player', 'Player ID', 'Division', 'W', 'T', 'L', 'Points'],
+    ['Player', 'ID', 'Division', 'W', 'T', 'L', 'Points'],
     ['Ana Prueba', '00123', 'Máster', 2, 0, 1, 6], ['Luis Pérez', '', 'Sénior', 1, 0, 1, 3]
   ]);
   assert.equal(res.status, 201);
@@ -224,7 +224,7 @@ test('Sumar puntos combina nombres con acentos y espacios y confirma recargas; r
   assert.deepEqual(await weeklyScores(), initial);
 });
 
-test('ID genérico se ignora y los jugadores con prefijo de nota conservan sus resultados', async () => {
+test('ID POP tiene prioridad sobre ID y los jugadores con prefijo de nota conservan sus resultados', async () => {
   const res = await fileImport('replace', [
     ['ID', 'Jugador', 'ID POP', 'Puntos', 'Victorias', 'Derrotas', 'Empates'],
     ['1', '* Ana', '0008123'], ['2', '* Beto', '', '', 1], ['3', '* Ceci', '', '', '', 1],
