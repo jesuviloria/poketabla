@@ -271,6 +271,10 @@ export class SuperAdmin {
     if (await this.confirm('Eliminar administrador', 'Se eliminará la cuenta de ' + entry.email + '. Los torneos permanecen intactos.', 'Eliminar')) {
       await this.run(async () => {
         await this.api.request('DELETE', '/superadmin/users/' + entry.id);
+        const email = this.userFields.controls.email;
+        if (email.hasError('duplicate') && email.value.trim().toLowerCase() === entry.email.trim().toLowerCase()) {
+          email.updateValueAndValidity();
+        }
         await this.load();
         this.notify('Cuenta eliminada.');
       });
