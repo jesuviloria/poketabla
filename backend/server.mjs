@@ -59,14 +59,19 @@ export function createApp({
     tournaments: listTournaments(store.id).filter((t) => includeInactive || t.active)
       .map((t) => ({ ...tournamentInfo(t), players: standings(t.players) }))
   });
+  const activeUser = (data, id, version) => {
+    const user = data.users.find((entry) => entry.id === id);
+    if (!user?.active || user.version !== version) throw fail(401, 'Tu sesión ya no está activa.');
+    if (user.role === 'STORE_ADMIN' && !data.stores.some((store) => store.id === user.storeId && store.active)) {
+      throw fail(403, 'La tienda no está activa.');
+    }
+    return user;
+  };
   const auth = (req, _res, next) => {
     let claims;
     try { claims = jwt.verify(req.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] ?? '', secret, { algorithms: ['HS256'] }); }
     catch { throw fail(401, 'Inicia sesión para continuar.'); }
-    const user = db.data.users.find((entry) => entry.id === claims.sub);
-    if (!user?.active || user.version !== claims.version) throw fail(401, 'Tu sesión ya no está activa.');
-    if (user.role === 'STORE_ADMIN' && !storeById(user.storeId)?.active) throw fail(403, 'La tienda no está activa.');
-    req.user = user;
+    req.user = activeUser(db.data, claims.sub, claims.version);
     next();
   };
   const owner = (req, _res, next) => {
@@ -81,13 +86,16 @@ export function createApp({
     if (!req.store) throw fail(404, 'No se encontró la tienda.');
     next();
   };
-  const tournamentScope = (req, _res, next) => {
-    const t = db.data.tournaments.find((entry) => entry.id === req.params.id);
+  const authorizedTournament = (data, id, user) => {
+    const t = data.tournaments.find((entry) => entry.id === id);
     if (!t) throw fail(404, 'No se encontró el torneo.');
-    if (req.user.role !== 'SUPER_ADMIN' && req.user.storeId !== t.storeId) {
+    if (user.role !== 'SUPER_ADMIN' && user.storeId !== t.storeId) {
       throw fail(403, 'No tienes permiso para administrar este torneo.');
     }
-    req.tournament = t;
+    return t;
+  };
+  const tournamentScope = (req, _res, next) => {
+    authorizedTournament(db.data, req.params.id, req.user);
     next();
   };
 
@@ -148,17 +156,18 @@ export function createApp({
     if (!req.file || !['.xlsx', '.xls', '.csv'].includes(extension)) {
       throw fail(400, 'Selecciona un archivo .xlsx, .xls o .csv.');
     }
-    let rows, players;
-    try {
-      rows = readPlayers(req.file.buffer, extension);
-      const current = db.data.tournaments.find((t) => t.id === req.tournament.id);
-      players = mergePlayers(mode === 'replace' ? [] : current.players, rows, mode === 'accumulate');
-    } catch (error) { throw fail(400, error.message); }
-    const entry = { id: randomUUID(), storeId: req.tournament.storeId, tournamentId: req.tournament.id,
-      filename: Buffer.from(req.file.originalname, 'latin1').toString('utf8'), mode, rows: rows.length, at: new Date().toISOString() };
-    db.update((draft) => {
-      draft.tournaments.find((t) => t.id === req.tournament.id).players = players;
-      draft.uploads.push(entry);
+    const entry = db.update((draft) => {
+      const user = activeUser(draft, req.user.id, req.user.version);
+      const tournament = authorizedTournament(draft, req.params.id, user);
+      let rows;
+      try {
+        rows = readPlayers(req.file.buffer, extension);
+        tournament.players = mergePlayers(mode === 'replace' ? [] : tournament.players, rows, mode === 'accumulate');
+      } catch (error) { throw fail(400, error.message); }
+      const record = { id: randomUUID(), storeId: tournament.storeId, tournamentId: tournament.id,
+        filename: Buffer.from(req.file.originalname, 'latin1').toString('utf8'), mode, rows: rows.length, at: new Date().toISOString() };
+      draft.uploads.push(record);
+      return record;
     });
     res.status(201).json(entry);
   });

@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -59,7 +59,7 @@ interface Feedback { message: string; error: boolean; }
             </form>
             @for (tournament of data.tournaments; track tournament.id) {
               <div class="list-row row between">
-                <div><strong>{{ tournament.name }}</strong><p>{{ tournament.playerCount }} jugadores</p></div>
+                <div><strong>{{ tournamentLabel(tournament) }}</strong><p>{{ tournament.playerCount }} jugadores</p></div>
                 <div class="row"><span class="tag" [class.off]="!tournament.active">{{ tournament.active ? 'Activo' : 'Inactivo' }}</span>
                   <button mat-button (click)="edit(tournament)" [disabled]="busy()">Editar</button></div>
               </div>
@@ -72,7 +72,7 @@ interface Feedback { message: string; error: boolean; }
                 <mat-form-field appearance="outline"><mat-label>Torneo</mat-label>
                   <mat-select name="target" [(ngModel)]="target" required>
                     @for (tournament of data.tournaments; track tournament.id) {
-                      <mat-option [value]="tournament.id">{{ tournament.name }}</mat-option>
+                      <mat-option [value]="tournament.id">{{ tournamentLabel(tournament) }}</mat-option>
                     }
                   </mat-select>
                 </mat-form-field>
@@ -129,6 +129,11 @@ export class StoreAdmin {
   private readonly id = this.route.snapshot.paramMap.get('id') ?? this.api.currentUser()?.storeId;
   private readonly endpoint = '/admin/stores/' + this.id;
   readonly panel = signal<StorePanel | null>(null);
+  private readonly tournamentNameCounts = computed(() => {
+    const counts = new Map<string, number>();
+    for (const { name } of this.panel()?.tournaments ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  });
   readonly busy = signal(false);
   readonly pageFeedback = signal<Feedback | null>(null);
   readonly tournamentFeedback = signal<Feedback | null>(null);
@@ -171,7 +176,13 @@ export class StoreAdmin {
   }
 
   tournamentName(id: string) {
-    return this.panel()?.tournaments.find((t) => t.id === id)?.name ?? 'Torneo';
+    const tournament = this.panel()?.tournaments.find((t) => t.id === id);
+    return tournament ? this.tournamentLabel(tournament) : 'Torneo';
+  }
+
+  tournamentLabel(tournament: Tournament) {
+    return (this.tournamentNameCounts().get(tournament.name) ?? 0) > 1
+      ? tournament.name + ' · ID: ' + tournament.id : tournament.name;
   }
 
   saveTournament() {
