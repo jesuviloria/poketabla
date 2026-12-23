@@ -66,6 +66,12 @@ function fileImport(mode, rows, format = 'xlsx') {
   return request(importUrl, 'POST', form, storeToken);
 }
 
+async function importedPlayers() {
+  const res = await request('/superadmin/stores/' + storeId + '/standings', 'GET', undefined, ownerToken);
+  assert.equal(res.status, 200);
+  return (await res.json()).tournaments.find((t) => t.id === tourId).players;
+}
+
 test('El directorio público solo enumera tiendas activas y nunca publica códigos ni jugadores', async () => {
   const res = await request('/stores');
   assert.equal(res.status, 200);
@@ -233,4 +239,16 @@ test('Revocar una cuenta durante una carga impide publicar resultados o cambios 
     upload.destroy();
     server.removeListener('request', observeUpload);
   }
+});
+
+test('La importación valida el número real de Excel, no el formato que se muestra', async () => {
+  const headers = ['Jugador', 'Puntos', 'Victorias'];
+  const whole = await fileImport('replace', [headers, ['Ana', { t: 'n', v: 12, z: '0.00' }, { t: 'n', v: 4, z: '0.00' }]]);
+  assert.equal(whole.status, 201);
+  const before = await importedPlayers();
+  assert.equal(before[0].points, 12);
+  assert.equal(before[0].wins, 4);
+  const fractional = await fileImport('replace', [headers, ['Ana', { t: 'n', v: 12.4, z: '0' }, 4]]);
+  assert.equal(fractional.status, 400);
+  assert.deepEqual(await importedPlayers(), before);
 });

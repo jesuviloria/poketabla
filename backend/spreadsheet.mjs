@@ -19,7 +19,7 @@ export function readPlayers(buffer) {
   try {
     const book = XLSX.read(buffer, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
     const sheet = book.Sheets[book.SheetNames[0]];
-    rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: true });
+    rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true });
   } catch {
     throw new Error('No se pudo leer el archivo. Usa una hoja Excel o CSV válida.');
   }
