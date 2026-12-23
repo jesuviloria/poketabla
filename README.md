@@ -57,13 +57,15 @@ No habilites `DEMO_MODE`. Configura `JWT_SECRET` (secreto aleatorio de al menos 
 
 ### PostgreSQL con Supabase
 
-1. En el SQL Editor de tu proyecto de Supabase, ejecuta `supabase/schema.sql`. La tabla es de uso exclusivo del servidor y no admite acceso con la clave publicable.
+1. En el SQL Editor de tu proyecto de Supabase, ejecuta `supabase/schema.sql`. Si ya usabas `poketabla_state`, respalda la base y detén las instancias que escriben en esa tabla antes de ejecutar el script. La migración copia su contenido una sola vez y conserva la tabla antigua como respaldo de solo lectura para el rol de servicio. Arranca después la versión nueva. La tabla antigua no recibe cambios nuevos.
 2. Configura `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (o la clave heredada `SUPABASE_SERVICE_ROLE_KEY`) como secretos del servidor. Para desarrollo local, copia `.env.example` a `.env` (ignorado por Git) y usa `node --env-file=.env backend/src/server.mjs`. No incluyas la clave de servidor en Angular. La aplicación conserva su autenticación actual y no necesita `SUPABASE_PUBLISHABLE_KEY` ni `SUPABASE_JWKS_URL`.
-3. Si la tabla está vacía, el servidor crea la cuenta inicial y, solo con `DEMO_MODE=true`, las tiendas de prueba. Utiliza un proyecto aislado para las pruebas. Los datos JSON existentes no se migran al activar Supabase.
+3. Si el esquema aún no tiene datos, el servidor crea la cuenta inicial y, solo con `DEMO_MODE=true`, las tiendas de prueba. Si había una cuenta en la tabla de Supabase anterior, la migración conserva sus credenciales y rol. Los datos de un **archivo JSON local** no se migran al activar Supabase.
 
 Si no configuras ni la URL ni una clave de servidor, la aplicación sigue usando el archivo JSON. Una configuración parcial o un fallo de Supabase durante el inicio detiene el arranque en vez de escribir en otro almacén.
 
-Para verificar la integración en QA, confirma que el arranque indique `Almacén de PokeTabla: Supabase`. Inicia sesión con la cuenta de superadministración configurada para ese entorno, crea una tienda y su administrador y revisa `public.poketabla_state` en el editor de tablas. Los registros aparecen en `state.stores` y `state.users` de la fila con `id = 1`, no en tablas separadas ni en Supabase Auth.
+Cada tienda, cuenta, torneo, resultado e importación aparece en su propia fila de `public.stores`, `public.users`, `public.tournaments`, `public.standings` o `public.uploads`. La cuenta inicial se ve en `public.users` con rol `SUPER_ADMIN`, no en Supabase Auth. `public.poketabla_meta` solo guarda la revisión que coordina escrituras concurrentes. Las funciones RPC del servidor leen una instantánea y guardan cambios relacionados en una sola transacción; ni las funciones ni las tablas son accesibles con la clave publicable.
+
+Para verificar la integración en QA, confirma que el arranque indique `Almacén de PokeTabla: Supabase`. Inicia sesión con la cuenta de superadministración de QA, crea una tienda y su administrador desde la web y revisa las nuevas filas en `stores` y `users` en el editor de Supabase. Usa la aplicación para modificar registros: las ediciones directas en el editor no pasan por el control de concurrencia del servidor.
 
 ## Verificación
 

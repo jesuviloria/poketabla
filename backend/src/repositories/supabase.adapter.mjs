@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 function storageError(error) {
-  if (['PGRST205', '42P01'].includes(error?.code)) {
-    return new Error('No se encontró la tabla de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.');
+  if (['PGRST202', 'PGRST205', '42883', '42P01'].includes(error?.code)) {
+    return new Error('No se encontró el esquema relacional de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.');
   }
   return new Error('No se pudo acceder al almacén de Supabase. Revisa la configuración del servidor y los permisos de la tabla.');
 }
@@ -15,18 +15,20 @@ export async function openSupabaseDatabase(url, key, initialize) {
   } catch {
     throw new Error('Configura una URL válida de Supabase y su clave de servidor.');
   }
-  const table = () => client.from('poketabla_state');
   const load = async () => {
-    const { data, error } = await table().select('state,revision').eq('id', 1).maybeSingle();
+    const { data, error } = await client.rpc('poketabla_read_state', {}, { get: true });
+    if (error) throw storageError(error);
+    return data;
+  };
+  const write = async (state, revision) => {
+    const { data, error } = await client.rpc('poketabla_write_state', {
+      p_expected_revision: revision, p_next_revision: randomUUID(), p_state: state
+    });
     if (error) throw storageError(error);
     return data;
   };
   if (!(await load())) {
-    const { error } = await table().upsert(
-      { id: 1, state: initialize(), revision: randomUUID() },
-      { onConflict: 'id', ignoreDuplicates: true }
-    );
-    if (error) throw storageError(error);
+    await write(initialize(), null);
   }
   const read = async () => {
     const row = await load();
@@ -40,10 +42,7 @@ export async function openSupabaseDatabase(url, key, initialize) {
       for (let attempt = 0; attempt < 8; attempt++) {
         const { state, revision } = await read();
         const result = fn(state);
-        const { data, error } = await table().update({ state, revision: randomUUID() })
-          .eq('id', 1).eq('revision', revision).select('id').maybeSingle();
-        if (error) throw storageError(error);
-        if (data) return result;
+        if (await write(state, revision)) return result;
       }
       throw Object.assign(new Error('No se pudo guardar el cambio por actividad simultánea. Inténtalo de nuevo.'), { status: 503 });
     }

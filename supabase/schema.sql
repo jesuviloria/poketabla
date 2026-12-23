@@ -1,13 +1,238 @@
 begin;
 
-create table if not exists public.poketabla_state (
+create table if not exists public.stores (
+  id text primary key,
+  name text not null,
+  city text not null,
+  access_code text not null,
+  active boolean not null,
+  created_at timestamptz not null default now(),
+  sort_order integer not null
+);
+
+create table if not exists public.users (
+  id text primary key,
+  email text not null unique,
+  name text not null,
+  password_hash text not null,
+  role text not null check (role in ('SUPER_ADMIN', 'STORE_ADMIN')),
+  store_id text references public.stores(id) on delete set null,
+  active boolean not null,
+  version integer not null default 0,
+  created_at timestamptz not null default now(),
+  sort_order integer not null
+);
+
+create table if not exists public.tournaments (
+  id text primary key,
+  store_id text not null references public.stores(id) on delete cascade,
+  name text not null,
+  format text,
+  season text,
+  active boolean not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  sort_order integer not null,
+  unique (id, store_id)
+);
+
+create table if not exists public.standings (
+  id text primary key,
+  tournament_id text not null references public.tournaments(id) on delete cascade,
+  player_name text not null,
+  pop_id text not null default '',
+  category text not null default '',
+  wins bigint not null check (wins >= 0),
+  ties bigint not null check (ties >= 0),
+  losses bigint not null check (losses >= 0),
+  points bigint not null check (points >= 0),
+  position integer not null check (position > 0),
+  sort_order integer not null
+);
+
+create table if not exists public.uploads (
+  id text primary key,
+  tournament_id text not null,
+  store_id text not null references public.stores(id) on delete cascade,
+  uploaded_by text references public.users(id) on delete set null,
+  file_name text not null,
+  file_hash text,
+  mode text not null check (mode in ('replace', 'accumulate')),
+  row_count integer not null check (row_count >= 0),
+  created_at timestamptz not null,
+  sort_order integer not null,
+  foreign key (tournament_id, store_id) references public.tournaments(id, store_id) on delete cascade
+);
+
+create table if not exists public.poketabla_meta (
   id integer primary key check (id = 1),
-  state jsonb not null check (jsonb_typeof(state) = 'object'),
   revision uuid not null
 );
 
-alter table public.poketabla_state enable row level security;
-revoke all on table public.poketabla_state from public, anon, authenticated;
-grant select, insert, update on table public.poketabla_state to service_role;
+create index if not exists poketabla_users_store_idx on public.users (store_id);
+create index if not exists poketabla_tournaments_store_idx on public.tournaments (store_id);
+create index if not exists poketabla_standings_tournament_idx on public.standings (tournament_id, position);
+create index if not exists poketabla_uploads_store_idx on public.uploads (store_id, created_at desc);
+create index if not exists poketabla_uploads_tournament_idx on public.uploads (tournament_id, store_id);
+create index if not exists poketabla_uploads_uploader_idx on public.uploads (uploaded_by);
+
+alter table public.stores enable row level security;
+alter table public.users enable row level security;
+alter table public.tournaments enable row level security;
+alter table public.standings enable row level security;
+alter table public.uploads enable row level security;
+alter table public.poketabla_meta enable row level security;
+
+revoke all on public.stores, public.users, public.tournaments, public.standings, public.uploads, public.poketabla_meta
+  from public, anon, authenticated, service_role;
+grant select on public.stores, public.users, public.tournaments, public.standings, public.uploads, public.poketabla_meta
+  to service_role;
+
+do $$
+begin
+  if not exists (select from pg_catalog.pg_collation where collname = 'poketabla_es' and collnamespace = 'public'::regnamespace) then
+    if exists (select from pg_catalog.pg_collation where collname = 'es-x-icu' and collnamespace = 'pg_catalog'::regnamespace) then
+      execute 'create collation public.poketabla_es from pg_catalog."es-x-icu"';
+    else
+      execute 'create collation public.poketabla_es from pg_catalog."C"';
+    end if;
+  end if;
+end;
+$$;
+
+create or replace function public.poketabla_read_state()
+returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'revision', meta.revision,
+    'state', jsonb_build_object(
+      'stores', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', s.id, 'name', s.name, 'city', s.city, 'code', s.access_code, 'active', s.active
+      ) order by s.sort_order) from public.stores s), '[]'::jsonb),
+      'users', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'id', u.id, 'email', u.email, 'name', u.name, 'hash', u.password_hash, 'role', u.role,
+        'storeId', u.store_id, 'active', u.active, 'version', u.version
+      )) order by u.sort_order) from public.users u), '[]'::jsonb),
+      'tournaments', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'id', t.id, 'storeId', t.store_id, 'name', t.name, 'active', t.active, 'format', t.format, 'season', t.season,
+        'players', coalesce(p.players, '[]'::jsonb)
+      )) order by t.sort_order)
+      from public.tournaments t
+      left join (
+        select tournament_id, jsonb_agg(jsonb_build_object(
+          'name', player_name, 'popId', pop_id, 'category', category, 'wins', wins,
+          'ties', ties, 'losses', losses, 'points', points
+        ) order by sort_order) as players
+        from public.standings group by tournament_id
+      ) p on p.tournament_id = t.id), '[]'::jsonb),
+      'uploads', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'id', u.id, 'tournamentId', u.tournament_id, 'storeId', u.store_id,
+        'filename', u.file_name, 'fileHash', u.file_hash, 'mode', u.mode, 'rows', u.row_count,
+        'at', to_char(u.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      )) order by u.sort_order) from public.uploads u), '[]'::jsonb)
+    )
+  )
+  from public.poketabla_meta meta where meta.id = 1;
+$$;
+
+create or replace function public.poketabla_write_state(p_expected_revision uuid, p_next_revision uuid, p_state jsonb)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if p_expected_revision is null then
+    insert into public.poketabla_meta (id, revision) values (1, p_next_revision) on conflict (id) do nothing;
+  else
+    update public.poketabla_meta set revision = p_next_revision where id = 1 and revision = p_expected_revision;
+  end if;
+  if not found then return false; end if;
+
+  if jsonb_typeof(p_state->'stores') is distinct from 'array' or
+     jsonb_typeof(p_state->'users') is distinct from 'array' or
+     jsonb_typeof(p_state->'tournaments') is distinct from 'array' or
+     jsonb_typeof(p_state->'uploads') is distinct from 'array' then
+    raise exception 'Invalid PokeTabla state';
+  end if;
+
+  insert into public.stores as target (id, name, city, access_code, active, sort_order)
+    select s->>'id', s->>'name', s->>'city', s->>'code', (s->>'active')::boolean, ord
+    from jsonb_array_elements(p_state->'stores') with ordinality as entries(s, ord)
+  on conflict (id) do update set
+    name = excluded.name, city = excluded.city, access_code = excluded.access_code,
+    active = excluded.active, sort_order = excluded.sort_order
+  where (target.name, target.city, target.access_code, target.active, target.sort_order)
+    is distinct from (excluded.name, excluded.city, excluded.access_code, excluded.active, excluded.sort_order);
+
+  insert into public.users as target (id, email, name, password_hash, role, store_id, active, version, sort_order)
+    select u->>'id', u->>'email', u->>'name', u->>'hash', u->>'role', u->>'storeId', (u->>'active')::boolean,
+      (u->>'version')::integer, ord
+    from jsonb_array_elements(p_state->'users') with ordinality as entries(u, ord)
+  on conflict (id) do update set email = excluded.email, name = excluded.name, password_hash = excluded.password_hash,
+    role = excluded.role, store_id = excluded.store_id, active = excluded.active, version = excluded.version, sort_order = excluded.sort_order
+  where (target.email, target.name, target.password_hash, target.role, target.store_id, target.active, target.version, target.sort_order)
+    is distinct from (excluded.email, excluded.name, excluded.password_hash, excluded.role, excluded.store_id,
+      excluded.active, excluded.version, excluded.sort_order);
+
+  insert into public.tournaments as target (id, store_id, name, format, season, active, sort_order)
+    select t->>'id', t->>'storeId', t->>'name', t->>'format', t->>'season', (t->>'active')::boolean, ord
+    from jsonb_array_elements(p_state->'tournaments') with ordinality as entries(t, ord)
+  on conflict (id) do update set store_id = excluded.store_id, name = excluded.name, format = excluded.format,
+    season = excluded.season, active = excluded.active, sort_order = excluded.sort_order, updated_at = now()
+  where (target.store_id, target.name, target.format, target.season, target.active, target.sort_order)
+    is distinct from (excluded.store_id, excluded.name, excluded.format, excluded.season, excluded.active, excluded.sort_order);
+
+  with players as (
+    select (t->>'id') || ':' || ord as id, t->>'id' as tournament_id, p->>'name' as player_name,
+      coalesce(p->>'popId', '') as pop_id, coalesce(p->>'category', '') as category,
+      (p->>'wins')::bigint as wins, (p->>'ties')::bigint as ties, (p->>'losses')::bigint as losses,
+      (p->>'points')::bigint as points, ord
+    from jsonb_array_elements(p_state->'tournaments') as tournaments(t)
+    cross join lateral jsonb_array_elements(t->'players') with ordinality as entries(p, ord)
+  ), removed as (
+    delete from public.standings s where not exists (select from players where players.id = s.id)
+  )
+  insert into public.standings as target (id, tournament_id, player_name, pop_id, category, wins, ties, losses, points, position, sort_order)
+    select id, tournament_id, player_name, pop_id, category, wins, ties, losses, points,
+      row_number() over (partition by tournament_id order by points desc, wins desc, player_name collate public.poketabla_es, ord), ord
+    from players
+  on conflict (id) do update set player_name = excluded.player_name, pop_id = excluded.pop_id, category = excluded.category,
+    wins = excluded.wins, ties = excluded.ties, losses = excluded.losses, points = excluded.points, position = excluded.position
+  where (target.player_name, target.pop_id, target.category, target.wins, target.ties, target.losses, target.points, target.position)
+    is distinct from (excluded.player_name, excluded.pop_id, excluded.category, excluded.wins, excluded.ties, excluded.losses,
+      excluded.points, excluded.position);
+
+  insert into public.uploads as target (id, tournament_id, store_id, file_name, file_hash, mode, row_count, created_at, sort_order)
+    select u->>'id', u->>'tournamentId', u->>'storeId', u->>'filename', u->>'fileHash', u->>'mode', (u->>'rows')::integer,
+      (u->>'at')::timestamptz, ord
+    from jsonb_array_elements(p_state->'uploads') with ordinality as entries(u, ord)
+  on conflict (id) do update set sort_order = excluded.sort_order where target.sort_order <> excluded.sort_order;
+
+  delete from public.uploads u where not exists (select from jsonb_array_elements(p_state->'uploads') e where e->>'id' = u.id);
+  delete from public.tournaments t where not exists (select from jsonb_array_elements(p_state->'tournaments') e where e->>'id' = t.id);
+  delete from public.users u where not exists (select from jsonb_array_elements(p_state->'users') e where e->>'id' = u.id);
+  delete from public.stores s where not exists (select from jsonb_array_elements(p_state->'stores') e where e->>'id' = s.id);
+  return true;
+end;
+$$;
+
+revoke all on function public.poketabla_read_state(), public.poketabla_write_state(uuid, uuid, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.poketabla_read_state(), public.poketabla_write_state(uuid, uuid, jsonb) to service_role;
+
+do $$
+declare
+  legacy_state jsonb;
+begin
+  if to_regclass('public.poketabla_state') is not null then
+    lock table public.poketabla_state in access exclusive mode;
+    if not exists (select from public.poketabla_meta where id = 1) then
+      select state into legacy_state from public.poketabla_state where id = 1;
+      if found then
+        perform public.poketabla_write_state(null, gen_random_uuid(), legacy_state);
+      end if;
+    end if;
+    revoke insert, update, delete, truncate on public.poketabla_state from service_role;
+  end if;
+end;
+$$;
+
+notify pgrst, 'reload schema';
 
 commit;

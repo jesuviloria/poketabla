@@ -17,8 +17,8 @@ async function listen(t, server) {
 }
 
 async function mockPostgrest(t, { concurrentWrites = false } = {}) {
-  let row;
-  const mock = { inserts: 0, patches: 0, conflicts: 0 };
+  let revision;
+  const mock = { inserts: 0, writes: 0, conflicts: 0, tables: {} };
   const firstTwoWrites = Promise.withResolvers();
   mock.url = await listen(t, createServer(async (req, res) => {
     const send = (status, value) => {
@@ -26,29 +26,42 @@ async function mockPostgrest(t, { concurrentWrites = false } = {}) {
       res.end(JSON.stringify(value));
     };
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname !== '/rest/v1/poketabla_state' || req.headers.apikey !== key) return send(403, {});
-    if (mock.missing) return send(404, { code: 'PGRST205', message: 'provider details' });
-    if (req.method === 'GET' && url.searchParams.get('id') === 'eq.1') return send(200, row ? [row] : []);
+    if (req.headers.apikey !== key) return send(403, {});
+    if (mock.missing) return send(404, { code: 'PGRST202', message: 'provider details' });
+    if (req.method === 'GET' && url.pathname === '/rest/v1/rpc/poketabla_read_state') {
+      if (!revision) return send(200, null);
+      const { standings, tournaments, ...state } = mock.tables;
+      return send(200, { revision, state: {
+        ...state,
+        tournaments: tournaments.map((tournament) => ({ ...tournament, players: standings
+          .filter((row) => row.tournamentId === tournament.id).map(({ tournamentId, ...player }) => player) }))
+      } });
+    }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks));
-    if (req.method === 'POST' && url.searchParams.get('on_conflict') === 'id' &&
-        req.headers.prefer?.includes('resolution=ignore-duplicates')) {
-      if (!row) { row = body; mock.inserts++; }
-      return send(201, []);
-    }
-    if (req.method === 'PATCH' && url.searchParams.get('id') === 'eq.1') {
-      mock.patches++;
-      if (concurrentWrites) {
-        if (mock.patches === 2) firstTwoWrites.resolve();
+    if (req.method === 'POST' && url.pathname === '/rest/v1/rpc/poketabla_write_state') {
+      const { p_expected_revision: expected, p_next_revision: next, p_state: state } = body;
+      if (expected !== null) mock.writes++;
+      if (concurrentWrites && expected !== null) {
+        if (mock.writes === 2) firstTwoWrites.resolve();
         await firstTwoWrites.promise;
       }
-      if (url.searchParams.get('revision') !== 'eq.' + row.revision) {
-        mock.conflicts++;
-        return send(200, []);
+      if (expected !== (revision ?? null)) {
+        if (expected !== null) mock.conflicts++;
+        return send(200, false);
       }
-      row = { ...row, ...body };
-      return send(200, [{ id: row.id }]);
+      if (mock.rejectWrite) return send(400, { code: '23503', message: 'private provider details' });
+      if (!revision) mock.inserts++;
+      revision = next;
+      mock.tables = {
+        stores: state.stores,
+        users: state.users,
+        tournaments: state.tournaments.map(({ players, ...tournament }) => tournament),
+        standings: state.tournaments.flatMap(({ id, players }) => players.map((player) => ({ ...player, tournamentId: id }))),
+        uploads: state.uploads
+      };
+      return send(200, true);
     }
     return send(400, {});
   }));
@@ -56,9 +69,13 @@ async function mockPostgrest(t, { concurrentWrites = false } = {}) {
 }
 
 function request(base, path, method = 'GET', body, token) {
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = {};
   if (token) headers.Authorization = 'Bearer ' + token;
-  return fetch(base + '/api' + path, { method, headers, body: JSON.stringify(body) });
+  if (body && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(body);
+  }
+  return fetch(base + '/api' + path, { method, headers, body });
 }
 
 test('Supabase inicializa una sola vez y otros servidores leen los cambios sin reiniciar', async (t) => {
@@ -75,10 +92,24 @@ test('Supabase inicializa una sola vez y otros servidores leen los cambios sin r
   });
   assert.equal(login.status, 200);
   const { token } = await login.json();
+  const file = new FormData();
+  file.set('mode', 'replace');
+  file.set('file', new Blob(['Jugador,Puntos,POP ID\nJugadora de prueba,42,000123\n']), 'resultados.csv');
+  const upload = await request(writer, '/admin/tournaments/pokecenter-1/import', 'POST', file, token);
+  assert.equal(upload.status, 201);
+  const entry = await upload.json();
+  assert.deepEqual(mock.tables.uploads, [entry]);
+  assert.equal(mock.tables.users.find(({ email }) => email === 'admin@pokecenter.com').storeId, 'pokecenter');
+  assert.equal(mock.tables.tournaments.find(({ id }) => id === 'pokecenter-1').storeId, 'pokecenter');
+  assert.deepEqual(mock.tables.standings.filter(({ tournamentId }) => tournamentId === 'pokecenter-1').map(({ popId, points }) => ({
+    popId, points
+  })), [{ popId: '000123', points: 42 }]);
   const result = await request(writer, '/admin/stores/pokecenter/code', 'POST', undefined, token);
   assert.equal(result.status, 200);
   const { code } = await result.json();
-  assert.equal((await request(reader, '/stores/pokecenter/standings', 'POST', { code })).status, 200);
+  const view = await request(reader, '/stores/pokecenter/standings', 'POST', { code });
+  assert.equal(view.status, 200);
+  assert.equal((await view.json()).tournaments[0].players[0].points, 42);
   assert.equal((await request(reader, '/stores/pokecenter/standings', 'POST', { code: 'PIKA2026' })).status, 403);
   assert.equal(mock.inserts, 1);
 });
@@ -98,8 +129,13 @@ test('Supabase reintenta conflictos sin perder cambios y no publica una mutació
     draft.stores.length = 0;
     throw new Error('Cancelado');
   }), /Cancelado/);
-  assert.equal(mock.patches, 3);
+  assert.equal(mock.writes, 3);
   assert.deepEqual((await second.read()).stores.map(({ id }) => id).sort(), ['store-0', 'store-1']);
+  mock.rejectWrite = true;
+  await assert.rejects(first.update((draft) => { draft.stores.length = 0; }), {
+    message: 'No se pudo acceder al almacén de Supabase. Revisa la configuración del servidor y los permisos de la tabla.'
+  });
+  assert.equal((await second.read()).stores.length, 2);
 });
 
 test('Una configuración incompleta o sin el esquema de Supabase detiene el arranque', async (t) => {
@@ -107,7 +143,7 @@ test('Una configuración incompleta o sin el esquema de Supabase detiene el arra
   mock.missing = true;
   await assert.rejects(createApp({ demo: true, supabaseUrl: mock.url, supabaseKey: '' }), /Configura SUPABASE_URL/);
   await assert.rejects(createApp({ demo: true, supabaseUrl: mock.url, supabaseKey: key }), {
-    message: 'No se encontró la tabla de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.'
+    message: 'No se encontró el esquema relacional de PokeTabla en Supabase. Ejecuta supabase/schema.sql en el SQL Editor.'
   });
   assert.equal(mock.inserts, 0);
 });
