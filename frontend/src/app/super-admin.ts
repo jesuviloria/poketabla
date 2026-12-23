@@ -165,7 +165,7 @@ export class SuperAdmin {
   readonly storeFields = this.forms.group({ name: ['', nonBlank], city: ['', nonBlank], active: true });
   readonly userFields = this.forms.group({
     name: ['', nonBlank],
-    email: ['', [Validators.required, Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)]],
+    email: ['', [Validators.required, Validators.email, Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)]],
     storeId: ['', Validators.required],
     password: ['', [Validators.required, Validators.minLength(8), maxPasswordBytes]]
   });
