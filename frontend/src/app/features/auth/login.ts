@@ -52,7 +52,7 @@ const notices = new Map([
           <div class="field">
             <label for="login-password">Contraseña</label>
             <p-password inputId="login-password" name="password" [(ngModel)]="password" required
-              [feedback]="false" [fluid]="true" autocomplete="current-password" />
+              [feedback]="false" [fluid]="true" [toggleMask]="true" autocomplete="current-password" />
           </div>
           @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
           <p-button type="submit" [label]="busy() ? 'Ingresando…' : 'Entrar al panel'" icon="pi pi-sign-in"

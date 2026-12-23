@@ -169,7 +169,7 @@
           <div class="field">
             <label for="admin-password">Contraseña inicial</label>
             <p-password inputId="admin-password" formControlName="password" [minlength]="8"
-              autocomplete="new-password" [feedback]="false" [fluid]="true" required />
+              autocomplete="new-password" [feedback]="false" [fluid]="true" [toggleMask]="true" required />
             <small>Mínimo 8 caracteres, máximo 72 bytes</small>
             @if (userFields.controls.password.hasError('maxBytes')) { <small>Usa como máximo 72 bytes (algunos caracteres ocupan más de uno).</small> }
             @else if (userFields.controls.password.touched && userFields.controls.password.invalid) { <small>Usa al menos 8 caracteres.</small> }
@@ -191,7 +191,7 @@
           <div class="field">
             <label for="reset-password">Contraseña temporal</label>
             <p-password inputId="reset-password" name="newPassword" [(ngModel)]="newPassword" [minlength]="8" [maxlength]="72"
-              autocomplete="new-password" [feedback]="false" [fluid]="true" required />
+              autocomplete="new-password" [feedback]="false" [fluid]="true" [toggleMask]="true" required />
           </div>
           @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
           <div class="row actions">
