@@ -17,15 +17,19 @@ const fields = {
 const statFields = ['wins', 'losses', 'ties', 'points'];
 
 export function readPlayers(buffer) {
-  let rows;
+  let sheet, rows;
   try {
     const book = XLSX.read(buffer, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
-    const sheet = book.Sheets[book.SheetNames[0]];
+    sheet = book.Sheets[book.SheetNames[0]];
     rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true });
   } catch {
     throw new Error('No se pudo leer el archivo. Usa una hoja Excel o CSV válida.');
   }
   if (rows.length > maxRows + 1) throw new Error('El archivo admite hasta 5.000 filas de datos.');
+  const errorCell = Object.keys(sheet ?? {}).find((address) => sheet[address]?.t === 'e');
+  if (errorCell) {
+    throw new Error('Revisa la celda ' + errorCell + ': contiene un error de Excel (' + (sheet[errorCell].w ?? 'valor no válido') + ').');
+  }
   const headers = (rows.shift() ?? []).map(header);
   const columns = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
     [key, headers.findIndex((label) => aliases.includes(label))]));

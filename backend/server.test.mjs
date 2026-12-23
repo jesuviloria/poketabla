@@ -261,6 +261,23 @@ test('Una celda de Puntos vacía vale cero sin quitar el requisito de la columna
   assert.equal((await fileImport('replace', [['Jugador', 'Victorias'], ['Ana', 1]])).status, 400);
 });
 
+test('Los errores de fórmula se rechazan con la celda y el error de Excel sin alterar la tabla', async () => {
+  const before = await importedPlayers();
+  const headers = ['Jugador', 'Puntos', 'Victorias'];
+  for (const [code, formula, error, address] of [
+    [7, '1/0', '#DIV/0!', 'B2'], [15, '1+"texto"', '#VALUE!', 'C2'], [23, '#REF!', '#REF!', 'B2']
+  ]) {
+    const cell = { t: 'e', v: code, f: formula };
+    const row = address === 'C2' ? ['Ana', 7, cell] : ['Ana', cell, 1];
+    const res = await fileImport('replace', [headers, row]);
+    assert.equal(res.status, 400);
+    const { error: message } = await res.json();
+    assert.ok(message.includes('Revisa la celda ' + address));
+    assert.ok(message.includes(error));
+  }
+  assert.deepEqual(await importedPlayers(), before);
+});
+
 test('Los jugadores con y sin POP ID no se fusionan, aunque compartan nombre', async () => {
   const headers = ['Jugador', 'POP ID', 'Puntos'];
   for (const initial of [[['Ana', '', 1], ['Ana', '001', 2]], [['Ana', '001', 2], ['Ana', '', 1]]]) {
