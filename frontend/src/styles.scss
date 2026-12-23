@@ -34,6 +34,7 @@ button, input { font: inherit; }
 .field input, .field p-select, .field p-password { width: 100%; min-width: 0; }
 .field small { color: var(--muted); }
 .error { background: #ffebe9; color: #8c251b; border-radius: 10px; padding: 10px 14px; }
+.status { background: #e7effc; color: #173877; border-radius: 10px; padding: 10px 14px; }
 .empty { color: var(--muted); border: 1px dashed #b9c8df; border-radius: 14px; padding: 24px; text-align: center; }
 .table-wrap { max-width: 100%; min-width: 0; }
 .item-row { border-top: 1px solid var(--line); padding-top: 12px; }

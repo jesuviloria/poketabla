@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
@@ -15,7 +17,27 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
   template: `
     <div class="wrap page">
       <a pButton variant="text" [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
-      @if (error()) { <div class="panel stack"><p class="error" role="alert">{{ error() }}</p>
+      @if (gate()) {
+        <section class="gate stack" aria-labelledby="store-access-title">
+          <div><p class="eyebrow">Clasificación privada</p><h1 class="page-title" id="store-access-title">Tienda · {{ storeId() }}</h1></div>
+          <form class="panel stack" (ngSubmit)="unlock()">
+            <h2>Código de acceso</h2>
+            <p id="store-access-help">{{ savedCodeRejected()
+              ? 'El código guardado ya no es válido. Solicita a la tienda su código actual.'
+              : 'Ingresa el código que te compartió la tienda para consultar su clasificación.' }}</p>
+            <div class="field">
+              <label for="standings-code">Código de acceso</label>
+              <input pInputText id="standings-code" name="code" [(ngModel)]="code" required maxlength="32" autocomplete="off"
+                autocapitalize="characters" [disabled]="busy()" aria-describedby="store-access-help" />
+            </div>
+            @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+            <div class="row">
+              <p-button type="submit" [loading]="busy()" [disabled]="!code.trim()" [label]="busy() ? 'Verificando…' : 'Ver tabla'" />
+              <a pButton outlined routerLink="/">Volver al directorio</a>
+            </div>
+          </form>
+        </section>
+      } @else if (error()) { <div class="panel stack"><p class="error" role="alert">{{ error() }}</p>
         <a pButton outlined [routerLink]="support ? '/superadmin' : '/'">{{ support ? 'Volver al panel' : 'Volver al directorio' }}</a></div>
       } @else if (view(); as data) {
         <div><p class="eyebrow">{{ support ? 'Soporte · ' : 'Clasificación · ' }}{{ data.store.city }}</p>
@@ -50,13 +72,16 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
                   }
                 </ol>
               </section>
+              <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
               <div class="table-wrap">
                 <p-table [value]="players()" [scrollable]="true" [stripedRows]="true" sortField="position" [sortOrder]="1"
-                  [tableStyle]="{ 'min-width': '38rem' }">
+                  [tableStyle]="{ 'min-width': '38rem' }"
+                  [pt]="{ tableContainer: { role: 'region', 'aria-label': 'Resultados', 'aria-describedby': 'standings-swipe-hint', tabindex: 0 },
+                    table: { 'aria-label': 'Tabla de posiciones' } }">
                   <ng-template #header>
                     <tr>
                       @for (column of columns; track column.key) {
-                        <th scope="col" [pSortableColumn]="column.key">{{ column.label }} <p-sortIcon [field]="column.key" /></th>
+                        <th scope="col" [pSortableColumn]="column.key" [attr.aria-label]="column.label">{{ column.key === 'position' ? '#' : column.label }} <p-sortIcon [field]="column.key" /></th>
                       }
                     </tr>
                   </ng-template>
@@ -89,6 +114,15 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
     </div>
   `,
   styles: `
+    .gate { max-width: 520px; }
+    .swipe-hint { display: none; color: var(--muted); font-size: .82rem; }
+    @media (max-width: 560px) {
+      .swipe-hint { display: block; }
+      th, td { padding-inline: 6px; overflow-wrap: anywhere; }
+      th:nth-child(1) { width: 44px; }
+      th:nth-child(2) { width: 130px; }
+      th:nth-child(3) { width: 76px; }
+    }
     .podium { border: 1px solid var(--line); border-radius: 16px; padding: clamp(12px, 3vw, 24px); background: #f8faff; }
     .podium h2 { text-align: center; margin-bottom: 16px; }
     .podium h2 i { color: #805709; }
@@ -112,9 +146,15 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
 export class Standings {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
   readonly view = signal<StandingsView | null>(null);
   readonly error = signal('');
+  readonly storeId = signal('');
+  readonly gate = signal(false);
+  readonly savedCodeRejected = signal(false);
+  readonly busy = signal(false);
+  code = '';
   readonly selected = signal(0);
   readonly search = signal('');
   readonly tournamentOptions = computed(() => this.view()?.tournaments.map((tournament, index) => ({
@@ -128,26 +168,70 @@ export class Standings {
   readonly podium = computed(() => this.view()?.tournaments[this.selected()]?.players.slice(0, 3) ?? []);
   readonly medals = ['Oro', 'Plata', 'Bronce'];
   readonly columns: { key: keyof Player; label: string }[] = [
-    { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' },
+    { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
     { key: 'wins', label: 'Victorias' }, { key: 'ties', label: 'Empates' },
-    { key: 'losses', label: 'Derrotas' }, { key: 'points', label: 'Puntos' }
+    { key: 'losses', label: 'Derrotas' }
   ];
+  private revision = 0;
+
   constructor() {
-    void this.load(this.route.snapshot.paramMap.get('id') ?? '');
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.openStore(params.get('id') ?? ''));
   }
 
-  private async load(id: string) {
-    const code = sessionStorage.getItem(storeCode(id));
-    if (!this.support && !code) {
-      this.error.set('Necesitas el código de acceso de la tienda para consultar sus tablas.');
-      return;
-    }
+  private openStore(id: string) {
+    this.revision++;
+    this.storeId.set(id);
+    this.view.set(null);
+    this.error.set('');
+    this.savedCodeRejected.set(false);
+    this.busy.set(false);
+    this.code = '';
+    this.search.set('');
+    this.selected.set(0);
+    const preview = this.router.currentNavigation()?.extras.info;
+    const previewCode = !this.support && this.api.currentUser() && typeof preview === 'string' ? preview : '';
+    const savedCode = this.support ? null : sessionStorage.getItem(storeCode(id));
+    this.gate.set(!this.support && !previewCode && !savedCode);
+    if (previewCode) void this.load(previewCode, 'preview');
+    else if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
+  }
+
+  unlock() {
+    const code = this.code.trim();
+    if (!this.busy() && code) void this.load(code, 'entered');
+  }
+
+  private async load(code: string, source: 'saved' | 'entered' | 'preview') {
+    const id = this.storeId();
+    const pathId = encodeURIComponent(id);
+    const revision = this.revision;
+    this.busy.set(true);
+    this.error.set('');
     try {
       const view = this.support
-        ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + id + '/standings')
-        : await this.api.request<StandingsView>('POST', '/stores/' + id + '/standings', { code });
+        ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + pathId + '/standings')
+        : await this.api.request<StandingsView>('POST', '/stores/' + pathId + '/standings', { code });
+      if (revision !== this.revision) return;
+      if (!this.support && source !== 'preview') sessionStorage.setItem(storeCode(id), code);
       this.view.set(view);
-    } catch (error) { this.error.set(errorText(error)); }
+      this.selected.set(0);
+      this.gate.set(false);
+    } catch (error) {
+      if (revision !== this.revision) return;
+      if (!this.support && source === 'saved' && error instanceof HttpErrorResponse && error.status === 403) {
+        if (sessionStorage.getItem(storeCode(id)) === code) sessionStorage.removeItem(storeCode(id));
+        this.savedCodeRejected.set(true);
+        this.gate.set(true);
+      } else {
+        this.error.set(errorText(error));
+        if (!this.support && source !== 'entered') {
+          if (source === 'saved') this.code = code;
+          this.gate.set(true);
+        }
+      }
+    } finally {
+      if (revision === this.revision) this.busy.set(false);
+    }
   }
 
   filter(event: Event) {

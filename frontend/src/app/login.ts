@@ -1,17 +1,27 @@
 import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { InputTextModule } from 'primeng/inputtext';
 import { PasswordModule } from 'primeng/password';
+import { map } from 'rxjs';
 import { adminHome, Api, errorText } from './api';
+
+const notices = new Map([
+  ['acceso', 'Inicia sesión para acceder a esta sección.'],
+  ['sesion', 'Tu sesión ha caducado. Inicia sesión de nuevo para continuar.'],
+  ['tienda-inactiva', 'La tienda no está activa. No puedes acceder a su panel.'],
+  ['verificacion', 'No pudimos verificar tu sesión. Vuelve a intentar abrir tu panel.']
+]);
 
 @Component({
   imports: [FormsModule, ButtonModule, CardModule, InputTextModule, PasswordModule, RouterLink],
   template: `
     <div class="wrap page login">
       <div><p class="eyebrow">Acceso privado</p><h1 class="page-title">Iniciar sesión</h1><p class="subtitle">Accede a tu panel de administración.</p></div>
+      @if (notice(); as message) { <p class="status" role="status">{{ message }}</p> }
       <p-card>
         <form class="stack" #form="ngForm" (ngSubmit)="submit()">
           <div class="field">
@@ -43,6 +53,7 @@ import { adminHome, Api, errorText } from './api';
 export class Login {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  readonly notice = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((params) => notices.get(params.get('motivo') ?? ''))));
   readonly busy = signal(false);
   readonly error = signal('');
   readonly demo = signal(false);

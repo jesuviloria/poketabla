@@ -1,35 +1,48 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
 import { CanActivateFn, Router, RouterLink, RouterOutlet, Routes } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
-import { adminHome, Api, User } from './api';
+import { adminHome, Api } from './api';
 import { Directory } from './directory';
 import { Login } from './login';
 import { Standings } from './standings';
 import { StoreAdmin } from './store-admin';
 import { SuperAdmin } from './super-admin';
 
-const roleGuard = (ownerOnly: boolean): CanActivateFn => async () => {
+const roleGuard = (scope: 'store' | 'owner'): CanActivateFn => async (route) => {
   const api = inject(Api);
   const router = inject(Router);
-  if (api.currentUser()) {
-    try {
-      const user = await api.request<User>('GET', '/admin/session');
-      return !ownerOnly || user.role === 'SUPER_ADMIN' ? true : router.parseUrl('/admin');
-    } catch { api.clear(); }
+  const login = (motivo: string) => router.createUrlTree(['/login'], { queryParams: { motivo } });
+  if (!api.currentUser()) return login('acceso');
+
+  try {
+    const user = await api.checkSession();
+    if (user.role === 'STORE_ADMIN') {
+      const id = route.paramMap.get('id');
+      const aviso = scope === 'owner' ? 'superadmin' : id && id !== user.storeId ? 'tienda' : null;
+      if (aviso) return router.createUrlTree(['/admin'], { queryParams: { aviso } });
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+      api.clear();
+      return login(error.status === 401 ? 'sesion' : 'tienda-inactiva');
+    }
+    return login('verificacion');
   }
-  return router.parseUrl('/login');
 };
 
 export const routes: Routes = [
   { path: '', component: Directory, title: 'Tiendas · PokeTabla' },
   { path: 'tienda/:id', component: Standings, title: 'Clasificación · PokeTabla' },
   { path: 'login', component: Login, title: 'Iniciar sesión · PokeTabla' },
-  { path: 'admin', component: StoreAdmin, canActivate: [roleGuard(false)], title: 'Administrar tienda · PokeTabla' },
-  { path: 'admin/:id', component: StoreAdmin, canActivate: [roleGuard(true)], title: 'Administrar tienda · PokeTabla' },
-  { path: 'superadmin', component: SuperAdmin, canActivate: [roleGuard(true)], title: 'Administración general · PokeTabla' },
-  { path: 'superadmin/tienda/:id', component: Standings, canActivate: [roleGuard(true)], title: 'Soporte · PokeTabla' },
+  { path: 'admin', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
+  { path: 'admin/:id', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
+  { path: 'superadmin', component: SuperAdmin, canActivate: [roleGuard('owner')], title: 'Administración general · PokeTabla' },
+  { path: 'superadmin/tienda/:id', component: Standings, canActivate: [roleGuard('owner')], title: 'Soporte · PokeTabla' },
+  { path: 'super-admin', pathMatch: 'full', redirectTo: 'superadmin' },
   { path: '**', redirectTo: '' }
 ];
 
@@ -70,6 +83,7 @@ export const routes: Routes = [
     .nav-links .p-button:hover { background: #ffffff19; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; padding: 22px 0; }
     footer strong { color: var(--ink); }
+    @media (max-width: 560px) { .brand { min-height: 44px; } }
     @media (max-width: 520px) {
       nav { gap: 8px; }
       .nav-links .p-button { padding: 6px 10px; font-size: .83rem; min-height: 36px; }

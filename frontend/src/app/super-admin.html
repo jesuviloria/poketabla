@@ -2,6 +2,14 @@
   <div><p class="eyebrow">Superadministración</p><h1 class="page-title">Panel general</h1>
     <p class="subtitle">Gestiona tiendas, cuentas de administración y solicitudes de soporte.</p></div>
   @if (error() && !storeOpen() && !userOpen() && !resetUser()) { <p class="error" role="alert">{{ error() }}</p> }
+  <p-toast key="store-code" position="bottom-right">
+    <ng-template #message let-message>
+      <div class="row">
+        <strong>{{ message.summary }}</strong>
+        <p-button label="Copiar" variant="text" (onClick)="copyCode(message.data)" />
+      </div>
+    </ng-template>
+  </p-toast>
   @if (dashboard(); as data) {
     <div class="stats">
       <p-card><span>Tiendas</span><strong>{{ data.stats.stores }}</strong></p-card>
@@ -23,7 +31,11 @@
             <tr>
               <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ entry.city }}</p></td>
               <td><p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activa' : 'Inactiva'" /></td>
-              <td><code>{{ entry.code }}</code></td>
+              <td><div class="row">
+                <code aria-label="Código de acceso">{{ entry.code }}</code>
+                <p-button icon="pi pi-copy" variant="text" size="small" ariaLabel="Copiar código de acceso de {{ entry.name }}"
+                  title="Copiar código de acceso" (onClick)="copyCode(entry.code)" />
+              </div></td>
               <td><div class="row">
                 <p-button label="Editar" variant="text" size="small" (onClick)="editStore(entry)" [disabled]="busy()" />
                 <p-button label="Regenerar código" variant="text" size="small" (onClick)="regenerate(entry)" [disabled]="busy()" />
@@ -62,27 +74,29 @@
       } @else { <p class="empty">Todavía no hay administradores de tienda.</p> }
     </section>
 
-    <p-dialog [header]="store.id ? 'Editar tienda' : 'Crear tienda'" [modal]="true" [style]="dialogStyle"
+    <p-dialog [header]="editingStoreId() ? 'Editar tienda' : 'Crear tienda'" [modal]="true" [style]="dialogStyle"
       [visible]="storeOpen()" (visibleChange)="!$event && storeOpen.set(false)" [closable]="!busy()" [closeOnEscape]="!busy()"
       [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
       @if (storeOpen()) {
-        <form class="stack" #storeForm="ngForm" (ngSubmit)="saveStore()">
+        <form class="stack" [formGroup]="storeFields" (ngSubmit)="saveStore()">
           <div class="field">
             <label for="store-name">Nombre de la tienda</label>
-            <input pInputText id="store-name" name="storeName" [(ngModel)]="store.name" maxlength="120" required />
+            <input pInputText id="store-name" formControlName="name" maxlength="120" required />
+            @if (storeFields.controls.name.touched && storeFields.controls.name.invalid) { <small>Escribe el nombre de la tienda.</small> }
           </div>
           <div class="field">
             <label for="store-city">Ciudad</label>
-            <input pInputText id="store-city" name="city" [(ngModel)]="store.city" maxlength="120" required />
+            <input pInputText id="store-city" formControlName="city" maxlength="120" required />
+            @if (storeFields.controls.city.touched && storeFields.controls.city.invalid) { <small>Escribe la ciudad.</small> }
           </div>
           <div class="row">
-            <p-toggleswitch inputId="store-active" name="storeActive" [(ngModel)]="store.active" />
+            <p-toggleswitch inputId="store-active" formControlName="active" />
             <label for="store-active">Tienda activa</label>
           </div>
-          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          @if (storeError()) { <p class="error" role="alert">{{ storeError() }}</p> }
           <div class="row actions">
-            <p-button [label]="store.id ? 'Cancelar edición' : 'Cancelar'" variant="text" [disabled]="busy()" (onClick)="storeOpen.set(false)" />
-            <p-button type="submit" [label]="store.id ? 'Guardar tienda' : 'Crear tienda'" [loading]="busy()" [disabled]="!storeForm.valid" />
+            <p-button [label]="editingStoreId() ? 'Cancelar edición' : 'Cancelar'" variant="text" [disabled]="busy()" (onClick)="storeOpen.set(false)" />
+            <p-button type="submit" [label]="editingStoreId() ? 'Guardar tienda' : 'Crear tienda'" [loading]="busy()" [disabled]="storeFields.invalid" />
           </div>
         </form>
       }
@@ -91,30 +105,38 @@
       [visible]="userOpen()" (visibleChange)="!$event && userOpen.set(false)" [closable]="!busy()" [closeOnEscape]="!busy()"
       [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
       @if (userOpen()) {
-        <form class="stack" #userForm="ngForm" (ngSubmit)="addUser()">
+        <form class="stack" [formGroup]="userFields" (ngSubmit)="addUser()">
           <div class="field">
             <label for="admin-name">Nombre</label>
-            <input pInputText id="admin-name" name="userName" [(ngModel)]="user.name" maxlength="120" required />
+            <input pInputText id="admin-name" formControlName="name" maxlength="120" required />
+            @if (userFields.controls.name.touched && userFields.controls.name.invalid) { <small>Escribe el nombre del administrador.</small> }
           </div>
           <div class="field">
             <label for="admin-email">Correo electrónico</label>
-            <input pInputText id="admin-email" name="email" [(ngModel)]="user.email" type="email" email maxlength="254" required />
+            <input pInputText id="admin-email" formControlName="email" type="email" maxlength="254" required />
+            @if (userFields.controls.email.hasError('duplicate')) { <small role="alert">Ese correo ya está registrado.</small> }
+            @else if (userFields.controls.email.touched && userFields.controls.email.invalid) {
+              <small>Ingresa un correo electrónico válido.</small>
+            }
           </div>
           <div class="field">
             <label for="admin-store">Tienda</label>
-            <p-select inputId="admin-store" name="storeId" [(ngModel)]="user.storeId" [options]="data.stores" optionLabel="name"
+            <p-select inputId="admin-store" formControlName="storeId" [options]="data.stores" optionLabel="name"
               optionValue="id" placeholder="Selecciona una tienda" appendTo="body" required />
+            @if (userFields.controls.storeId.touched && userFields.controls.storeId.invalid) { <small>Selecciona una tienda.</small> }
           </div>
           <div class="field">
             <label for="admin-password">Contraseña inicial</label>
-            <p-password inputId="admin-password" name="password" [(ngModel)]="user.password" [minlength]="8" [maxlength]="72"
+            <p-password inputId="admin-password" formControlName="password" [minlength]="8"
               autocomplete="new-password" [feedback]="false" [fluid]="true" required />
-            <small>Mínimo 8 caracteres</small>
+            <small>Mínimo 8 caracteres, máximo 72 bytes</small>
+            @if (userFields.controls.password.hasError('maxBytes')) { <small>Usa como máximo 72 bytes (algunos caracteres ocupan más de uno).</small> }
+            @else if (userFields.controls.password.touched && userFields.controls.password.invalid) { <small>Usa al menos 8 caracteres.</small> }
           </div>
-          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          @if (userError()) { <p class="error" role="alert">{{ userError() }}</p> }
           <div class="row actions">
             <p-button label="Cancelar" variant="text" [disabled]="busy()" (onClick)="userOpen.set(false)" />
-            <p-button type="submit" label="Crear administrador" [loading]="busy()" [disabled]="!userForm.valid" />
+            <p-button type="submit" label="Crear administrador" [loading]="busy()" [disabled]="userFields.invalid" />
           </div>
         </form>
       }

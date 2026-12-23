@@ -56,24 +56,45 @@ export class Api {
     this.session.set(null);
   }
 
+  async checkSession() {
+    const session = this.session();
+    const user = await this.request<User>('GET', '/admin/session');
+    if (session && this.session() === session) {
+      const verified = { ...session, user };
+      sessionStorage.setItem(sessionKey, JSON.stringify(verified));
+      this.session.set(verified);
+    }
+    return user;
+  }
+
+  private recoverSession(error: unknown, token: string | undefined) {
+    if (token && this.session()?.token === token && error instanceof HttpErrorResponse && error.status === 401) {
+      this.clear();
+      void this.router.navigate(['/login'], { queryParams: { motivo: 'sesion' } });
+    }
+  }
+
   async request<T>(method: string, url: string, body?: unknown): Promise<T> {
     const token = this.session()?.token;
     const headers = token ? { Authorization: 'Bearer ' + token } : undefined;
     try { return await firstValueFrom(this.http.request<T>(method, '/api' + url, { body, headers })); }
     catch (error) {
-      if (token && error instanceof HttpErrorResponse && error.status === 401 && url !== '/login') {
-        this.clear();
-        if (url !== '/admin/session') void this.router.navigateByUrl('/login');
-      }
+      if (url !== '/login' && url !== '/admin/session') this.recoverSession(error, token);
       throw error;
     }
   }
 
   async download(url: string) {
     const token = this.session()?.token;
-    const blob = await firstValueFrom(this.http.get('/api' + url, {
-      headers: token ? { Authorization: 'Bearer ' + token } : undefined, responseType: 'blob'
-    }));
+    let blob: Blob;
+    try {
+      blob = await firstValueFrom(this.http.get('/api' + url, {
+        headers: token ? { Authorization: 'Bearer ' + token } : undefined, responseType: 'blob'
+      }));
+    } catch (error) {
+      this.recoverSession(error, token);
+      throw error;
+    }
     const href = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = href;
