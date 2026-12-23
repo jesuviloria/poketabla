@@ -36,19 +36,19 @@ import { errorText } from '../../core/http-error';
               <div class="field">
                 <label for="current-password">Contraseña actual</label>
                 <p-password inputId="current-password" name="currentPassword" [(ngModel)]="currentPassword"
-                  autocomplete="current-password" [fluid]="true" [feedback]="false" required />
+                  autocomplete="current-password" [fluid]="true" [feedback]="false" [toggleMask]="true" required />
               </div>
             }
             <div class="field">
               <label for="new-password">Nueva contraseña</label>
               <p-password inputId="new-password" name="newPassword" [(ngModel)]="newPassword" [minlength]="8"
-                autocomplete="new-password" [fluid]="true" [feedback]="false" required />
+                autocomplete="new-password" [fluid]="true" [feedback]="false" [toggleMask]="true" required />
               <small>Usa entre 8 caracteres y 72 bytes.</small>
             </div>
             <div class="field">
               <label for="confirm-password">Confirmar nueva contraseña</label>
               <p-password inputId="confirm-password" name="confirmPassword" [(ngModel)]="confirmPassword"
-                autocomplete="new-password" [fluid]="true" [feedback]="false" required />
+                autocomplete="new-password" [fluid]="true" [feedback]="false" [toggleMask]="true" required />
             </div>
             @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
             <p-button type="submit" label="Guardar contraseña" [loading]="busy()" [disabled]="!form.valid" [fluid]="true" />
