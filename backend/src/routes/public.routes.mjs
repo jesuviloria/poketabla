@@ -11,6 +11,12 @@ export function publicRoutes(db, demo) {
     const data = await db.read();
     res.json(data.stores.filter((store) => store.active).map((store) => directoryStore(data, store)));
   });
+  router.get('/stores/:id', async (req, res) => {
+    const data = await db.read();
+    const store = storeById(data, req.params.id);
+    if (!store?.active) throw fail(404, 'No se encontró la tienda.');
+    res.json(directoryStore(data, store));
+  });
   router.post('/stores/:id/standings', limit(20, true), async (req, res) => {
     const data = await db.read();
     const store = storeById(data, req.params.id);

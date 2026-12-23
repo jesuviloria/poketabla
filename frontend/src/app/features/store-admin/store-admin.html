@@ -22,6 +22,32 @@
         <p-button label="Regenerar código" variant="text" (onClick)="regenerate()" [disabled]="busy()" />
       </div>
     </section>
+    @if (!owner) {
+      <section class="panel grid banner-settings" aria-labelledby="store-banner-title">
+        <div class="stack">
+          <div><h2 id="store-banner-title">Imagen de fondo de la tarjeta</h2>
+            <p class="subtitle">Personaliza cómo se ve tu tienda en el directorio público. Usa una imagen PNG, JPG o WebP de hasta 2 MB.</p>
+          </div>
+          <input #bannerInput hidden type="file" accept="image/png,image/jpeg,image/webp" (change)="selectBanner(bannerInput)" />
+          <div class="row">
+            <p-button label="Elegir imagen" icon="pi pi-image" [outlined]="true" (onClick)="bannerInput.click()" [disabled]="busy()" />
+            @if (bannerFile()) {
+              <p-button label="Publicar imagen" icon="pi pi-upload" (onClick)="saveBanner(bannerInput)" [disabled]="busy()" />
+            }
+            @if (data.store.cardImage) {
+              <p-button label="Restaurar fondo" variant="text" (onClick)="saveBanner(bannerInput, true)" [disabled]="busy()" />
+            }
+          </div>
+          @if (bannerFile(); as file) { <p class="banner-file" role="status">{{ file.name }}</p> }
+          @if (bannerFeedback(); as feedback) {
+            <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+          }
+        </div>
+        <pt-store-card-banner class="banner-preview" [image]="data.store.cardImage ?? ''" aria-label="Vista previa de la tarjeta">
+          <strong>{{ data.store.name }}</strong>
+        </pt-store-card-banner>
+      </section>
+    }
     <div class="grid">
       <section class="panel stack">
         <h2>Torneos</h2>

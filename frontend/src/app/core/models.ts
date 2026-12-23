@@ -1,7 +1,7 @@
 export interface StoreLocation { city: string; country?: string; countryCode?: string; state?: string; stateCode?: string; place?: string; }
 export interface LocationOption { name: string; code: string; }
-export interface Store extends StoreLocation { id: string; name: string; tournamentCount: number; }
-export interface ManagedStore extends StoreLocation { id: string; name: string; code: string; active: boolean; }
+export interface Store extends StoreLocation { id: string; name: string; tournamentCount: number; cardImage: string; }
+export interface ManagedStore extends StoreLocation { id: string; name: string; code: string; active: boolean; cardImage?: string; }
 export interface User {
   id: string; name: string; email: string; active: boolean;
   role: 'SUPER_ADMIN' | 'STORE_ADMIN'; storeId?: string;

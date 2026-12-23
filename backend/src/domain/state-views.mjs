@@ -5,8 +5,8 @@ export const userInfo = ({ id, name, email, role, storeId, active }) => ({ id, n
 
 export const storeById = (data, id) => data.stores.find((store) => store.id === id);
 export const listTournaments = (data, storeId) => data.tournaments.filter((t) => t.storeId === storeId);
-export const directoryStore = (data, { id, name, city, country, countryCode, state, stateCode, place }) => ({
-  id, name, city, country, countryCode, state, stateCode, place,
+export const directoryStore = (data, { id, name, city, country, countryCode, state, stateCode, place, cardImage = '' }) => ({
+  id, name, city, country, countryCode, state, stateCode, place, cardImage,
   tournamentCount: listTournaments(data, id).filter((t) => t.active).length
 });
 export const viewStore = (data, store, includeInactive) => ({

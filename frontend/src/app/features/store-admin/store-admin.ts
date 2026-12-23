@@ -16,6 +16,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
 import { StorePanel, Tournament, Upload } from '../../core/models';
+import { StoreCardBanner } from '../../shared/store-card-banner';
 
 interface Feedback { message: string; error: boolean; }
 
@@ -26,12 +27,16 @@ const accessNotices = new Map([
 
 @Component({
   imports: [DatePipe, FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, TableModule,
-    TagModule, ToggleSwitchModule],
+    TagModule, ToggleSwitchModule, StoreCardBanner],
   templateUrl: './store-admin.html',
   styles: `
     .file-picker { display: grid; gap: 8px; justify-items: start; }
     .file-picker button { min-height: 44px; }
     #file-name { color: var(--muted); overflow-wrap: anywhere; }
+    .banner-preview { border-radius: var(--panel-radius); min-width: 0; --store-banner-height: 9rem; }
+    .banner-preview strong { overflow-wrap: anywhere; font-size: 1.35rem; }
+    .banner-settings { align-items: center; }
+    .banner-file { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
   `
 })
 export class StoreAdmin {
@@ -64,6 +69,8 @@ export class StoreAdmin {
   readonly pageFeedback = signal<Feedback | null>(null);
   readonly tournamentFeedback = signal<Feedback | null>(null);
   readonly uploadFeedback = signal<Feedback | null>(null);
+  readonly bannerFeedback = signal<Feedback | null>(null);
+  readonly bannerFile = signal<File | null>(null);
   readonly file = signal<File | null>(null);
   editing: { id?: string; name: string; active: boolean } = { name: '', active: true };
   selectedTournamentId = '';
@@ -78,6 +85,8 @@ export class StoreAdmin {
       this.file.set(null);
       this.pageFeedback.set(null);
       this.uploadFeedback.set(null);
+      this.bannerFeedback.set(null);
+      this.bannerFile.set(null);
       this.selectedTournamentId = '';
       this.mode = 'replace';
       this.edit();
@@ -109,6 +118,28 @@ export class StoreAdmin {
   selectFile(input: HTMLInputElement) {
     this.file.set(input.files?.item(0) ?? null);
     this.uploadFeedback.set(null);
+  }
+
+  selectBanner(input: HTMLInputElement) {
+    this.bannerFile.set(input.files?.item(0) ?? null);
+    this.bannerFeedback.set(null);
+  }
+
+  saveBanner(input: HTMLInputElement, clear = false) {
+    const file = this.bannerFile();
+    if (!clear && !file) return;
+    void this.run(async (revision) => {
+      const form = new FormData();
+      if (file && !clear) form.set('file', file);
+      const { cardImage } = await this.api.request<{ cardImage: string }>(
+        clear ? 'DELETE' : 'POST', '/admin/store/card-image', clear ? undefined : form
+      );
+      if (revision !== this.revision || this.destroyRef.destroyed) return;
+      this.panel.update((data) => data && ({ ...data, store: { ...data.store, cardImage } }));
+      this.bannerFile.set(null);
+      input.value = '';
+      return clear ? 'Se restauró el fondo de PokeTabla.' : 'Imagen de la tarjeta actualizada.';
+    }, this.bannerFeedback);
   }
 
   tournamentName(id: string) {

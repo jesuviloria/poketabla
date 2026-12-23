@@ -10,6 +10,19 @@ import { fail, required } from '../domain/validation.mjs';
 import { storeScope, tournamentScope } from '../middlewares/auth.middleware.mjs';
 
 const upload = multer({ limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 2 } }).single('file');
+const maxImageBytes = 2 * 1024 * 1024;
+const uploadImage = multer({ limits: { fileSize: maxImageBytes + 1, files: 1, fields: 0 } }).single('file');
+
+function cardImageData(buffer) {
+  if (!buffer || buffer.length > maxImageBytes) throw fail(400, 'Selecciona una imagen PNG, JPG o WebP de hasta 2 MB.');
+  let mime;
+  if (buffer.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') mime = 'image/png';
+  else if (buffer.subarray(0, 3).toString('hex') === 'ffd8ff') mime = 'image/jpeg';
+  else if (buffer.toString('latin1', 0, 4) === 'RIFF' &&
+    ['WEBPVP8 ', 'WEBPVP8L', 'WEBPVP8X'].includes(buffer.toString('latin1', 8, 16))) mime = 'image/webp';
+  else throw fail(400, 'Selecciona una imagen PNG, JPG o WebP válida.');
+  return 'data:' + mime + ';base64,' + buffer.toString('base64');
+}
 
 export function storeAdminRoutes(db, auth) {
   const router = Router();
@@ -17,11 +30,28 @@ export function storeAdminRoutes(db, auth) {
     const store = scopedStore(draft, activeUser(draft, req.user.id, req.user.version), req.store.id);
     return fn(draft, store);
   });
+  const ownStore = (req, _res, next) => {
+    if (req.user.role !== 'STORE_ADMIN') throw fail(403, 'Solo el administrador de la tienda puede cambiar su tarjeta.');
+    req.store = scopedStore(req.snapshot, req.user, req.user.storeId);
+    next();
+  };
+  const saveCardImage = async (req, res, cardImage) => {
+    await updateStore(req, (_draft, store) => { store.cardImage = cardImage; });
+    res.json({ cardImage });
+  };
 
   router.use(auth);
+  router.post('/store/card-image', ownStore, async (req, res) => {
+    await new Promise((resolve, reject) => uploadImage(req, res, (error) => {
+      if (error) reject(fail(400, 'Selecciona una sola imagen PNG, JPG o WebP de hasta 2 MB.'));
+      else resolve();
+    }));
+    await saveCardImage(req, res, cardImageData(req.file?.buffer));
+  });
+  router.delete('/store/card-image', ownStore, (req, res) => saveCardImage(req, res, ''));
   router.get('/session', (req, res) => res.json(userInfo(req.user)));
   router.get('/stores/:id', storeScope, (req, res) => {
-    res.json({ store: req.store, tournaments: listTournaments(req.snapshot, req.store.id).map(tournamentInfo),
+    res.json({ store: { cardImage: '', ...req.store }, tournaments: listTournaments(req.snapshot, req.store.id).map(tournamentInfo),
       uploads: req.snapshot.uploads.filter((entry) => entry.storeId === req.store.id).toReversed() });
   });
   router.post('/stores/:id/code', storeScope, async (req, res) => {

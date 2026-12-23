@@ -127,7 +127,7 @@ test('La ubicación se guarda al crear y editar y no se pierde con el endpoint a
     (await (await request('/stores')).json()).find((entry) => entry.id === id),
     (await (await request('/stores/' + id + '/standings', 'POST', { code })).json()).store
   ]) {
-    assert.deepEqual(publicStore, { ...location, name: input.name, id, place: 'Local 2', tournamentCount: 0 });
+    assert.deepEqual(publicStore, { ...location, name: input.name, id, place: 'Local 2', cardImage: '', tournamentCount: 0 });
   }
   const clear = await request('/superadmin/stores/' + id, 'PUT', { ...input, place: '', active: false }, token);
   assert.equal(clear.status, 200);
@@ -181,8 +181,9 @@ test('El directorio público solo enumera tiendas activas y nunca publica códig
   assert.equal(res.status, 200);
   const stores = await res.json();
   assert.equal(stores.length, 3);
-  for (const store of stores) assert.deepEqual(Object.keys(store).sort(), ['city', 'id', 'name', 'tournamentCount']);
+  for (const store of stores) assert.deepEqual(Object.keys(store).sort(), ['cardImage', 'city', 'id', 'name', 'tournamentCount']);
   assert.equal(stores.find((s) => s.id === storeId).tournamentCount, 2);
+  assert.equal((await request('/stores/no-existe')).status, 404);
 });
 
 test('Un código incorrecto devuelve 403 y el correcto muestra solo las tablas de su tienda', async () => {
@@ -208,6 +209,48 @@ test('El administrador de tienda descarga la plantilla y solo administra su tien
   const book = XLSX.read(Buffer.from(await res.arrayBuffer()));
   const [headers] = XLSX.utils.sheet_to_json(book.Sheets.Resultados, { header: 1 });
   assert.deepEqual(headers, ['Jugador', 'POP ID', 'Categoría', 'Victorias', 'Empates', 'Derrotas', 'Puntos']);
+});
+
+test('El administrador publica y restablece la imagen de su tienda, sin modificar otras tiendas', async () => {
+  const path = '/admin/store/card-image';
+  const fixtures = [
+    ['png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4tkQeAAQdAarZJE7mAAAAAElFTkSuQmCC'],
+    ['jpeg', '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCpATonf//Z'],
+    ['webp', 'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+7+5j/3T17T17T1/MH/8zRhKSPDQAAAA=']
+  ];
+  function form(bytes, name = 'banner.png') {
+    const body = new FormData();
+    body.set('file', new Blob([bytes], { type: 'image/png' }), name);
+    return body;
+  }
+  const owner = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  assert.equal((await request(path, 'POST', form(Buffer.from(fixtures[0][1], 'base64')))).status, 401);
+  assert.equal((await request(path, 'DELETE', undefined, owner)).status, 403);
+  assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, '');
+  for (const [type, base64] of fixtures) {
+    const cardImage = 'data:image/' + type + ';base64,' + base64;
+    const upload = await request(path, 'POST', form(Buffer.from(base64, 'base64')), storeToken);
+    assert.equal(upload.status, 200);
+    assert.deepEqual(await upload.json(), { cardImage });
+    assert.equal((await (await request('/admin/stores/' + storeId, 'GET', undefined, storeToken)).json()).store.cardImage, cardImage);
+    const detail = await (await request('/stores/' + storeId)).json();
+    assert.equal(detail.cardImage, cardImage);
+    assert.ok(!('code' in detail));
+    const stores = await (await request('/stores')).json();
+    assert.equal(stores.find(({ id }) => id === storeId).cardImage, cardImage);
+    assert.ok(stores.filter(({ id }) => id !== storeId).every((store) => store.cardImage === ''));
+  }
+  for (const body of [new FormData(), form('<svg xmlns="http://www.w3.org/2000/svg"/>'), form('not an image'),
+    form(Buffer.concat([Buffer.from(fixtures[0][1], 'base64'), Buffer.alloc(2 * 1024 * 1024 + 1)]))]) {
+    const rejected = await request(path, 'POST', body, storeToken);
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error, /PNG, JPG o WebP/);
+  }
+  assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, 'data:image/webp;base64,' + fixtures[2][1]);
+  const removed = await request(path, 'DELETE', undefined, storeToken);
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { cardImage: '' });
+  assert.equal((await (await request('/stores/' + storeId)).json()).cardImage, '');
 });
 
 test('Excel reemplaza, CSV acumula por POP ID o nombre y el historial registra ambos', async () => {

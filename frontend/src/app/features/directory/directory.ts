@@ -13,9 +13,10 @@ import { savedStoreCode } from '../../core/store-code';
 import { fold } from '../../shared/normalize-text';
 import { locationLabel } from '../../shared/store-location';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
+import { StoreCardBanner } from '../../shared/store-card-banner';
 
 @Component({
-  imports: [ButtonModule, CardModule, DialogModule, InputTextModule, TagModule, StoreAccessForm],
+  imports: [ButtonModule, CardModule, DialogModule, InputTextModule, TagModule, StoreAccessForm, StoreCardBanner],
   template: `
     <section class="hero">
       <div class="wrap hero-layout">
@@ -46,17 +47,19 @@ import { StoreAccessForm } from '../../shared/store-access/store-access-form';
             </div>
           </div>
         }
-        <div class="grid">
-          @for (store of filteredStores(); track store.id; let i = $index) {
-            <p-card><article class="stack">
-              <div class="row between">
-                <span class="store-mark" [attr.data-accent]="i % 3" aria-hidden="true">{{ store.name.slice(0, 2).toUpperCase() }}</span>
-                <p-tag severity="secondary" [value]="store.tournamentCount + (store.tournamentCount === 1 ? ' torneo' : ' torneos')" />
+        <div class="grid store-grid">
+          @for (store of filteredStores(); track store.id) {
+            <p-card class="store-card"><article>
+              <pt-store-card-banner [image]="store.cardImage"><h2>{{ store.name }}</h2></pt-store-card-banner>
+              <div class="stack store-details">
+                <div class="row between">
+                  <p class="city break-word"><i class="pi pi-map-marker" aria-hidden="true"></i> {{ locationLabel(store) }}</p>
+                  <p-tag severity="secondary" [value]="store.tournamentCount + (store.tournamentCount === 1 ? ' torneo' : ' torneos')" />
+                </div>
+                @if (store.place) { <p class="address break-word">{{ store.place }}</p> }
+                <p-button [label]="hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código'" icon="pi pi-arrow-right" iconPos="right"
+                  [outlined]="true" (onClick)="open(store, $event)" />
               </div>
-              <div><h2>{{ store.name }}</h2><p class="subtitle city break-word">{{ locationLabel(store) }}</p>
-                @if (store.place) { <p class="subtitle break-word">{{ store.place }}</p> }
-              </div>
-              <p-button [label]="hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código'" icon="pi pi-arrow-right" iconPos="right" [outlined]="true" (onClick)="open(store, $event)" />
             </article></p-card>
           } @empty { <p class="empty" role="status">{{ entries.length
               ? 'No encontramos tiendas. Prueba con otro nombre o ubicación.'
@@ -93,11 +96,14 @@ import { StoreAccessForm } from '../../shared/store-access/store-access-form';
     .directory-title { font-size: clamp(1.65rem, 4vw, 2.3rem); letter-spacing: -.04em; }
     .store-search { width: min(100%, 450px); }
     .store-search input { width: auto; flex: 1 1 180px; }
-    .city { margin-top: 1px; }
-    .store-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: var(--gold-soft); color: var(--ink); font-weight: 850; }
-    .store-mark[data-accent="1"] { background: var(--p-primary-100); color: var(--blue); }
-    .store-mark[data-accent="2"] { background: #e2e8f0; color: var(--muted); }
-    article h2 { overflow-wrap: anywhere; font-size: 1.2rem; }
+    .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+    .store-card { display: block; min-width: 0; --p-card-body-padding: 0; }
+    .store-card article { border-radius: calc(var(--panel-radius) - 1px); overflow: hidden; }
+    .store-details { padding: 16px 18px 18px; gap: 12px; }
+    .city { font-size: .9rem; font-weight: 700; min-width: 0; }
+    .city i { color: var(--blue); margin-right: 2px; }
+    .address { font-size: .85rem; color: var(--muted); }
+    article h2 { overflow-wrap: anywhere; font-size: clamp(1.25rem, 3vw, 1.65rem); line-height: 1.14; letter-spacing: -.035em; }
     article p-button { justify-self: start; }
     @media (max-width: 650px) {
       .hero-layout { grid-template-columns: minmax(0, 1fr); position: relative; min-height: 320px; padding-block: 40px; }
