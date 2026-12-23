@@ -12,7 +12,7 @@ import { mergePlayers } from '../src/domain/spreadsheet.mjs';
 import { createLocationService } from '../src/services/csc.mjs';
 
 let dir, server, base, dbPath;
-const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '' };
+const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '', resendApiKey: '' };
 const storeId = 'pokecenter';
 const tourId = storeId + '-1';
 const storeUrl = '/stores/' + storeId + '/standings';

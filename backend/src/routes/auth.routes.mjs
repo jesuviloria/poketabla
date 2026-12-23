@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
@@ -11,17 +12,37 @@ import { limit } from '../middlewares/request-limits.mjs';
 
 const sessionSeconds = 8 * 60 * 60;
 const resetRequestMessage = 'Si el correo está registrado, se envió la solicitud al administrador general.';
+const resetEmailMessage = 'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.';
 
 const resetUser = (data, hash) => data.users.find((user) => user.active &&
   user.passwordResetTokenHash === hash && Date.parse(user.passwordResetExpiresAt) > Date.now());
 const invalidReset = () => fail(400, 'El enlace de recuperación no es válido o ya venció.');
 
-export function authRoutes(db, secret, auth) {
+export function authRoutes(db, secret, auth, sendResetEmail) {
   const router = Router();
   const sendSession = (req, res, user) => {
     const token = jwt.sign({ version: user.version }, secret, { algorithm: 'HS256', subject: user.id, expiresIn: sessionSeconds });
     res.cookie(sessionCookie, token, { ...sessionCookieOptions(req), maxAge: sessionSeconds * 1000 })
       .json({ user: userInfo(user) });
+  };
+
+  const emailPasswordReset = async (req, eligible) => {
+    if (!(await db.read()).users.some(eligible)) return;
+    const token = randomBytes(32).toString('hex');
+    const digest = resetTokenHash(token);
+    const recipient = await db.update((draft) => {
+      const user = draft.users.find(eligible);
+      if (!user) return;
+      user.passwordResetTokenHash = digest;
+      user.passwordResetExpiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+      delete user.passwordResetRequestedAt;
+      return { id: user.id, email: user.email };
+    });
+    if (!recipient) return;
+    await sendResetEmail(recipient.email, token);
+    await db.update((draft) => {
+      recordAudit(draft, req, null, 'auth.password_reset_email', 'user', recipient.id);
+    });
   };
 
   router.post('/login', limit(15, true), async (req, res) => {
@@ -62,8 +83,17 @@ export function authRoutes(db, secret, auth) {
   router.post('/forgot-password', limit(5), async (req, res) => {
     const input = req.body?.email;
     const email = typeof input === 'string' ? input.trim().toLowerCase() : '';
+    const eligible = (user) => user.active && user.role === 'STORE_ADMIN' && user.email === email;
+    if (sendResetEmail) {
+      res.json({ message: resetEmailMessage });
+      if (email && email.length <= 254) {
+        void emailPasswordReset(req, eligible).catch(() => {
+          console.error('No se pudo completar el envío del correo de recuperación.');
+        });
+      }
+      return;
+    }
     if (email && email.length <= 254) {
-      const eligible = (user) => user.active && user.role === 'STORE_ADMIN' && user.email === email;
       if ((await db.read()).users.some(eligible)) {
         await db.update((draft) => {
           const user = draft.users.find(eligible);

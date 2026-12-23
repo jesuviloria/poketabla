@@ -83,7 +83,11 @@ Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Refer
 
 `GET /api/superadmin/audit-logs` devuelve los últimos 100 eventos al superadministrador. El registro incluye el correo y la IP de quien realiza la acción, por lo que debe mantenerse privado y sujeto a la política de retención del despliegue. No se guardan contraseñas ni tokens en ese registro. Revoca las claves que se hayan compartido y reemplázalas mediante los secretos del entorno, no en el repositorio ni en el chat.
 
-Vuelve a ejecutar `supabase/schema.sql` antes de desplegar el cambio y la recuperación de contraseñas. Las contraseñas que asigna el superadministrador a nuevas cuentas de tienda o al restablecer una cuenta existente son temporales: la tienda debe elegir una propia antes de acceder a su panel. Si la olvida, puede solicitar ayuda desde el inicio de sesión. La solicitud aparece en el panel general, no envía un correo automático. El superadministrador debe verificar la identidad del solicitante y compartir el enlace por un canal privado; el enlace funciona una sola vez y vence a los 30 minutos.
+Vuelve a ejecutar `supabase/schema.sql` antes de desplegar el cambio y la recuperación de contraseñas. Las contraseñas que asigna el superadministrador a nuevas cuentas de tienda o al restablecer una cuenta existente son temporales: la tienda debe elegir una propia antes de acceder a su panel.
+
+Para activar la recuperación automática desde el inicio de sesión, configura en el servidor `RESEND_API_KEY`, `APP_URL` (la URL pública de PokeTabla con HTTPS) y `MAIL_FROM` (por ejemplo, `PokeTabla <cuentas@tu-dominio.com>`, con un dominio verificado en Resend). Si omites `MAIL_FROM`, se usa `onboarding@resend.dev`, que Resend limita a envíos de prueba al correo de la cuenta de Resend. El enlace se envía al correo registrado de la tienda, funciona una sola vez, vence a los 30 minutos y, tras restablecer la contraseña, se vuelve al inicio de sesión.
+
+Sin `RESEND_API_KEY`, se mantiene la solicitud en el panel general. El superadministrador debe verificar la identidad del solicitante y compartir el enlace por un canal privado.
 
 ## Verificación
 

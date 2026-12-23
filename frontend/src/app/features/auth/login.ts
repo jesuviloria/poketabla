@@ -15,6 +15,7 @@ const notices = new Map([
   ['acceso', 'Inicia sesión para acceder a esta sección.'],
   ['sesion', 'Tu sesión ha caducado. Inicia sesión de nuevo para continuar.'],
   ['tienda-inactiva', 'La tienda no está activa. No puedes acceder a su panel.'],
+  ['contrasena-restablecida', 'Contraseña restablecida. Ya puedes iniciar sesión.'],
   ['verificacion', 'No pudimos verificar tu sesión. Vuelve a intentar abrir tu panel.']
 ]);
 
@@ -28,7 +29,7 @@ const notices = new Map([
         <p-card>
           <form class="stack" #recoveryForm="ngForm" (ngSubmit)="requestRecovery()">
             <h2>Recuperar contraseña</h2>
-            <p>Administración general recibirá tu solicitud y podrá compartirte un enlace de recuperación.</p>
+            <p>Escribe el correo asociado a tu cuenta de administrador de tienda.</p>
             <div class="field">
               <label for="recovery-email">Correo electrónico</label>
               <input pInputText id="recovery-email" type="email" email name="recoveryEmail" [(ngModel)]="recoveryEmail" required autocomplete="email" />

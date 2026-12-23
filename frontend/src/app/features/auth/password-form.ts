@@ -94,6 +94,7 @@ export class PasswordForm {
       if (this.reset) {
         await this.api.request('POST', '/reset-password', { token: this.token, newPassword: this.newPassword });
         this.completed.set(true);
+        await this.router.navigate(['/login'], { queryParams: { motivo: 'contrasena-restablecida' }, replaceUrl: true });
       } else {
         const user = await this.auth.changePassword(this.currentPassword, this.newPassword);
         await this.router.navigateByUrl(adminHome(user), { replaceUrl: true });

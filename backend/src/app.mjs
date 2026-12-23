@@ -14,10 +14,12 @@ import { publicRoutes } from './routes/public.routes.mjs';
 import { storeAdminRoutes } from './routes/store-admin.routes.mjs';
 import { superAdminRoutes } from './routes/super-admin.routes.mjs';
 import { createLocationService } from './services/csc.mjs';
+import { createPasswordResetMailer } from './services/mailer.mjs';
 
 export async function createApp(options) {
   const config = runtimeConfig(options);
   const { demo, secret, trustProxy } = config;
+  const sendResetEmail = createPasswordResetMailer(config);
   const db = await openStateRepository(config);
   const app = express();
   app.locals.storageEngine = db.name;
@@ -27,7 +29,7 @@ export async function createApp(options) {
   app.use(express.json({ limit: '32kb' }));
 
   const auth = authenticate(db, secret);
-  app.use('/api', publicRoutes(db, demo), authRoutes(db, secret, auth));
+  app.use('/api', publicRoutes(db, demo), authRoutes(db, secret, auth, sendResetEmail));
   app.use('/api/locations', auth, owner, locationsRoutes(createLocationService(config.cscApiKey)));
   app.use('/api/admin', storeAdminRoutes(db, auth));
   app.use('/api/superadmin', superAdminRoutes(db, auth));

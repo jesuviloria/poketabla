@@ -35,6 +35,7 @@ const auditActions = new Map([
   ['auth.login', 'Inicio de sesión'],
   ['auth.password_change', 'Cambio de contraseña'],
   ['auth.password_reset_request', 'Solicitud de recuperación'],
+  ['auth.password_reset_email', 'Envío de correo de recuperación'],
   ['auth.password_reset_link', 'Generación de enlace de recuperación'],
   ['auth.password_reset_complete', 'Recuperación de contraseña'],
   ['store.create', 'Creación de tienda'],

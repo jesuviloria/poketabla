@@ -166,7 +166,7 @@ test('Una configuración incompleta o sin el esquema de Supabase detiene el arra
 
 test('Supabase conserva el estado temporal y permite usar el enlace de recuperación desde otra instancia', async (t) => {
   const mock = await mockPostgrest(t);
-  const options = { supabaseUrl: mock.url, supabaseKey: key, demo: true };
+  const options = { supabaseUrl: mock.url, supabaseKey: key, demo: true, resendApiKey: '' };
   const first = await listen(t, createServer(await createApp(options)));
   const second = await listen(t, createServer(await createApp(options)));
   const owner = await request(first, '/login', 'POST', { email: 'superadmin@poketabla.com', password: 'Admin123!' });
