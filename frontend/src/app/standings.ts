@@ -1,7 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -9,49 +8,40 @@ import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTabsModule } from '@angular/material/tabs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Api, errorText, Player, StandingsView, storeCode } from './api';
-
-const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+import { Api, errorText, fold, Player, savedStoreCode, StandingsView, Store } from './api';
+import { StoreAccessForm } from './directory';
 
 @Component({
-  imports: [RouterLink, FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSortModule, MatTableModule, MatTabsModule],
+  imports: [RouterLink, MatButtonModule, MatFormFieldModule, MatInputModule, MatSortModule, MatTableModule, MatTabsModule, StoreAccessForm],
   template: `
     <div class="wrap page">
       <a mat-button [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
-      @if (gate()) {
-        <section class="gate stack" aria-labelledby="store-access-title">
-          <div><p class="eyebrow">Clasificación privada</p><h1 class="page-title" id="store-access-title">Tienda · {{ storeId() }}</h1></div>
-          <form class="panel stack" (ngSubmit)="unlock()">
-            <h2>Código de acceso</h2>
-            <p id="store-access-help">{{ savedCodeRejected()
-              ? 'El código guardado ya no es válido. Solicita a la tienda su código actual.'
-              : 'Ingresa el código que te compartió la tienda para consultar su clasificación.' }}</p>
-            <mat-form-field appearance="outline">
-              <mat-label>Código de acceso</mat-label>
-              <input matInput name="code" [(ngModel)]="code" required maxlength="32" autocomplete="off"
-                autocapitalize="characters" [disabled]="busy()" aria-describedby="store-access-help" />
-            </mat-form-field>
-            @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-            <div class="row">
-              <button mat-flat-button [disabled]="busy() || !code.trim()">{{ busy() ? 'Verificando…' : 'Ver tabla' }}</button>
-              <a mat-stroked-button routerLink="/">Volver al directorio</a>
-            </div>
-          </form>
+      @if (error()) { <div class="panel stack"><p class="error" role="alert">{{ error() }}</p>
+        <div class="row">
+          @if (retryable()) { <button mat-flat-button type="button" (click)="loadStore()">Reintentar</button> }
+          <a mat-stroked-button [routerLink]="support ? '/superadmin' : '/'">{{ support ? 'Volver al panel' : 'Volver al directorio' }}</a>
+        </div></div>
+      } @else if (locked()) {
+        <section class="panel stack access-panel" aria-labelledby="access-title">
+          @if (storeName()) { <p class="eyebrow">{{ storeName() }}</p> }
+          <h1 id="access-title" class="page-title">Ingresa el código</h1>
+          <p id="store-access-help">{{ accessMessage() || 'Ingresa el código que te compartió la tienda para consultar su clasificación.' }}</p>
+          <pt-store-access-form [storeId]="id()" ariaDescribedBy="store-access-help"
+            (unlocked)="show($event)" (storeUnavailable)="showUnavailable($event)" />
+          <a mat-button routerLink="/">Volver al directorio</a>
         </section>
-      } @else if (error()) { <div class="panel stack"><p class="error" role="alert">{{ error() }}</p>
-        <a mat-stroked-button [routerLink]="support ? '/superadmin' : '/'">{{ support ? 'Volver al panel' : 'Volver al directorio' }}</a></div>
       } @else if (view(); as data) {
         <div><p class="eyebrow">{{ support ? 'Soporte · ' : 'Clasificación · ' }}{{ data.store.city }}</p>
           <h1 class="page-title">{{ data.store.name }}</h1><p class="subtitle">Resultados y posiciones por torneo.</p></div>
         @if (data.tournaments.length) {
-          <section class="panel stack" aria-label="Clasificación">
+          <section class="panel stack standings-panel" aria-label="Clasificación">
             <mat-tab-group [selectedIndex]="selected()" (selectedIndexChange)="select($event)" aria-label="Torneos">
               @for (tournament of data.tournaments; track tournament.id) {
                 <mat-tab [label]="tournament.name + (tournament.active ? '' : ' (inactivo)')" />
               }
             </mat-tab-group>
             @if (data.tournaments[selected()].players.length) {
-              <mat-form-field class="search" appearance="outline">
+              <mat-form-field class="search" appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Buscar jugador</mat-label>
                 <input matInput (input)="filter($event)" [value]="search()" placeholder="Nombre, POP ID o categoría" />
               </mat-form-field>
@@ -79,13 +69,15 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
   `,
   styles: `
     .page, .panel, mat-tab-group, .table-wrap { min-width: 0; max-width: 100%; }
-    .gate { max-width: 520px; }
+    .standings-panel { grid-template-columns: minmax(0, 1fr); }
+    .access-panel { max-width: 520px; }
+    .access-panel a { justify-self: start; }
     .search { width: min(100%, 300px); }
     .swipe-hint { display: none; color: var(--muted); font-size: .82rem; }
     table { min-width: 760px; }
     .no-results { padding: 22px 12px; }
+    @media (max-width: 940px) { .swipe-hint { display: block; } }
     @media (max-width: 560px) {
-      .swipe-hint { display: block; }
       table { table-layout: fixed; }
       th, td { padding-inline: 6px; overflow-wrap: anywhere; }
       .mat-column-position { width: 44px; }
@@ -97,19 +89,21 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
 })
 export class Standings {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly api = inject(Api);
   private readonly sort = viewChild(MatSort);
-  private readonly router = inject(Router);
+  private loadVersion = 0;
+  private previewCode = '';
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
   readonly view = signal<StandingsView | null>(null);
   readonly error = signal('');
-  readonly storeId = signal('');
-  readonly gate = signal(false);
-  readonly savedCodeRejected = signal(false);
-  readonly busy = signal(false);
+  readonly retryable = signal(false);
+  readonly id = signal('');
+  readonly locked = signal(false);
+  readonly accessMessage = signal('');
+  readonly storeName = signal('');
   readonly selected = signal(0);
   readonly search = signal('');
-  code = '';
   readonly table = new MatTableDataSource<Player>([]);
   readonly columns: { key: keyof Player; label: string }[] = [
     { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
@@ -119,84 +113,100 @@ export class Standings {
   ];
   readonly columnKeys = this.columns.map((column) => column.key);
 
-  private revision = 0;
-
   constructor() {
     this.table.filterPredicate = (player, query) => fold([player.name, player.popId, player.category].join(' ')).includes(query);
     effect(() => { this.table.sort = this.sort() ?? null; });
-    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.openStore(params.get('id') ?? ''));
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.id.set(params.get('id') ?? params.get('slug') ?? '');
+      const info = this.router.currentNavigation()?.extras.info;
+      this.previewCode = !this.support && this.api.currentUser() && info && typeof info === 'object'
+        && 'storeId' in info && info.storeId === this.id() && 'code' in info && typeof info.code === 'string'
+        ? info.code : '';
+      const prefetched = info && typeof info === 'object' && 'store' in info ? info as StandingsView : undefined;
+      void this.loadStore(prefetched);
+    });
   }
 
-  private openStore(id: string) {
-    this.revision++;
-    this.storeId.set(id);
+  async loadStore(prefetched?: StandingsView) {
+    const id = this.id();
+    const version = ++this.loadVersion;
     this.view.set(null);
     this.error.set('');
-    this.savedCodeRejected.set(false);
-    this.busy.set(false);
-    this.code = '';
-    this.search.set('');
-    this.table.filter = '';
+    this.retryable.set(false);
+    this.locked.set(false);
+    this.accessMessage.set('');
+    this.storeName.set('');
+    this.setSearch('');
     this.select(0);
-    const info = this.router.currentNavigation()?.extras.info;
-    if (!this.support && this.api.currentUser() && typeof info === 'object' && info && 'storeId' in info && info.storeId === id
-        && 'code' in info && typeof info.code === 'string') {
-      this.gate.set(false);
-      void this.load(info.code, 'preview');
+    if (this.support) {
+      try {
+        const view = await this.api.request<StandingsView>('GET', '/superadmin/stores/' + encodeURIComponent(id) + '/standings');
+        if (version === this.loadVersion) this.show(view);
+      } catch (error) {
+        if (version === this.loadVersion) this.error.set(errorText(error));
+      }
       return;
     }
-    const savedCode = this.support ? null : sessionStorage.getItem(storeCode(id));
-    this.gate.set(!this.support && !savedCode);
-    if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
-  }
-
-  unlock() {
-    const code = this.code.trim();
-    if (!this.busy() && code) void this.load(code, 'entered');
-  }
-
-  private async load(code: string, source: 'saved' | 'entered' | 'preview') {
-    const id = this.storeId();
-    const pathId = encodeURIComponent(id);
-    const revision = this.revision;
-    this.busy.set(true);
-    this.error.set('');
-    try {
-      const view = this.support
-        ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + pathId + '/standings')
-        : await this.api.request<StandingsView>('POST', '/stores/' + pathId + '/standings', { code });
-      if (revision !== this.revision) return;
-      if (!this.support && source !== 'preview') sessionStorage.setItem(storeCode(id), code);
-      this.view.set(view);
-      const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
-      this.select(Math.max(0, view.tournaments.findIndex(tournament => tournament.id === tournamentId)));
-      this.gate.set(false);
-    } catch (error) {
-      if (revision !== this.revision) return;
-      if (!this.support && source === 'saved' && error instanceof HttpErrorResponse && error.status === 403) {
-        if (sessionStorage.getItem(storeCode(id)) === code) sessionStorage.removeItem(storeCode(id));
-        this.savedCodeRejected.set(true);
-        this.gate.set(true);
-      } else {
-        this.error.set(errorText(error));
-        if (!this.support && source !== 'entered') {
-          if (source === 'saved') this.code = code;
-          this.gate.set(true);
-        }
-      }
-    } finally {
-      if (revision === this.revision) this.busy.set(false);
+    if (prefetched?.store?.id === id) {
+      this.show(prefetched);
+      return;
     }
+    const preview = this.previewCode;
+    const code = preview || savedStoreCode(id);
+    if (!code) {
+      await this.promptForCode(id, version);
+      return;
+    }
+
+    try {
+      const view = await this.api.storeStandings(id, code);
+      if (version === this.loadVersion) this.show(view);
+    } catch (error) {
+      if (version !== this.loadVersion) return;
+      if (error instanceof HttpErrorResponse && error.status === 403) {
+        this.previewCode = '';
+        this.accessMessage.set(preview
+          ? errorText(error)
+          : 'El código guardado ya no es válido. Solicita a la tienda su código actual.');
+        await this.promptForCode(id, version);
+      } else {
+        this.retryable.set(!(error instanceof HttpErrorResponse) || error.status === 0 || error.status >= 500);
+        this.error.set(errorText(error));
+      }
+    }
+  }
+
+  private async promptForCode(id: string, version: number) {
+    this.locked.set(true);
+    const stores = await this.api.request<Store[]>('GET', '/stores').catch(() => []);
+    if (version === this.loadVersion) this.storeName.set(stores.find((store) => store.id === id)?.name ?? '');
+  }
+
+  show(view: StandingsView) {
+    if (view.store.id !== this.id()) return;
+    this.locked.set(false);
+    this.view.set(view);
+    const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
+    this.select(Math.max(0, view.tournaments.findIndex((tournament) => tournament.id === tournamentId)));
+  }
+
+  showUnavailable(message: string) {
+    this.locked.set(false);
+    this.error.set(message);
   }
 
   select(index: number) {
+    if (!this.support && index !== this.selected()) this.setSearch('');
     this.selected.set(index);
     this.table.data = this.view()?.tournaments[index]?.players ?? [];
   }
 
   filter(event: Event) {
-    const value = (event.target as HTMLInputElement).value;
+    this.setSearch((event.target as HTMLInputElement).value);
+  }
+
+  private setSearch(value: string) {
     this.search.set(value);
-    this.table.filter = fold(value.trim());
+    this.table.filter = fold(value);
   }
 }
