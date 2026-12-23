@@ -37,8 +37,21 @@ export function errorText(error: unknown): string {
 
 const storeCode = (id: string) => 'poketabla:code:' + id;
 
-export const savedStoreCode = (id: string) => localStorage.getItem(storeCode(id));
-export const saveStoreCode = (id: string, code: string) => localStorage.setItem(storeCode(id), code);
+export function savedStoreCode(id: string) {
+  try { return localStorage.getItem(storeCode(id)); }
+  catch { return null; }
+}
+
+export function saveStoreCode(id: string, code: string) {
+  try { localStorage.setItem(storeCode(id), code); }
+  catch { /* Persistent storage is optional. */ }
+}
+
+function clearStoreCode(id: string) {
+  try { localStorage.removeItem(storeCode(id)); }
+  catch { /* Persistent storage is optional. */ }
+}
+
 export const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 
 @Injectable({ providedIn: 'root' })
@@ -63,7 +76,7 @@ export class Api {
   async storeStandings(id: string, code: string) {
     try { return await this.request<StandingsView>('POST', '/stores/' + encodeURIComponent(id) + '/standings', { code }); }
     catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 403) localStorage.removeItem(storeCode(id));
+      if (error instanceof HttpErrorResponse && error.status === 403) clearStoreCode(id);
       throw error;
     }
   }
