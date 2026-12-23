@@ -110,8 +110,10 @@ test('Crear un administrador envía la bienvenida sin contraseña y no espera a 
   const sent = Promise.withResolvers();
   const providerResponse = Promise.withResolvers();
   const failed = Promise.withResolvers();
+  let deliveryCount = 0;
   t.mock.method(globalThis, 'fetch', (url, options) => {
     if (url !== 'https://api.resend.com/emails') return originalFetch(url, options);
+    deliveryCount++;
     sent.resolve(options);
     return providerResponse.promise;
   });
@@ -137,4 +139,12 @@ test('Crear un administrador envía la bienvenida sin contraseña y no espera a 
   assert.equal(await failed.promise, 'No se pudo enviar el correo de bienvenida.');
   const { users } = JSON.parse(await readFile(dbPath, 'utf8'));
   assert.ok(users.some(({ id }) => id === user.id));
+
+  const store = await request('/superadmin/stores', { name: 'Tienda inactiva', city: 'Pereira', active: false }, token);
+  assert.equal(store.status, 201);
+  const inactiveAccount = { ...account, email: 'admin-inactivo@example.test', storeId: (await store.json()).id };
+  const inactive = await request('/superadmin/users', inactiveAccount, token);
+  assert.equal(inactive.status, 201);
+  assert.equal((await request('/login', { email: inactiveAccount.email, password: inactiveAccount.password })).status, 403);
+  assert.equal(deliveryCount, 1);
 });

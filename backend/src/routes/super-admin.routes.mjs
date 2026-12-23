@@ -63,17 +63,17 @@ export function superAdminRoutes(db, auth, sendWelcomeEmail) {
     const { storeId, password } = req.body ?? {};
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, 'Ingresa un correo válido.');
     const hash = await hashPassword(password);
-    const { user, storeName } = await updateAsOwner(req, (draft) => {
+    const { user, storeName, storeActive } = await updateAsOwner(req, (draft) => {
       const store = draft.stores.find((s) => s.id === storeId);
       if (!store) throw fail(400, 'Selecciona una tienda válida.');
       if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
       const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0, mustChangePassword: true };
       draft.users.push(item);
       recordAudit(draft, req, req.user, 'user.create', 'user', item.id, { storeId });
-      return { user: userInfo(item), storeName: store.name };
+      return { user: userInfo(item), storeName: store.name, storeActive: store.active };
     });
     res.status(201).json(user);
-    if (sendWelcomeEmail) {
+    if (sendWelcomeEmail && storeActive) {
       void sendWelcomeEmail({ email, name, storeName }).catch(() => {
         console.error('No se pudo enviar el correo de bienvenida.');
       });
