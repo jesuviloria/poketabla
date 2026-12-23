@@ -4,7 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { frontendRoot, runtimeConfig } from './config/runtime.mjs';
 import { fail } from './domain/validation.mjs';
-import { authenticate } from './middlewares/auth.middleware.mjs';
+import { authenticate, owner } from './middlewares/auth.middleware.mjs';
 import { handleError } from './middlewares/error.middleware.mjs';
 import { openStateRepository } from './repositories/state.repository.mjs';
 import { authRoutes } from './routes/auth.routes.mjs';
@@ -26,8 +26,8 @@ export async function createApp(options) {
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
   app.use('/api', publicRoutes(db, demo), authRoutes(db, secret));
-  app.use('/api/locations', locationsRoutes(createLocationService(config.cscApiKey)));
   const auth = authenticate(db, secret);
+  app.use('/api/locations', auth, owner, locationsRoutes(createLocationService(config.cscApiKey)));
   app.use('/api/admin', storeAdminRoutes(db, auth));
   app.use('/api/superadmin', superAdminRoutes(db, auth));
 

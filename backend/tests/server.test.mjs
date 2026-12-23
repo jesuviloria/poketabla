@@ -43,21 +43,31 @@ function request(path, method = 'GET', body, token) {
 }
 
 test('País, departamento y ciudad se pueden consultar sin clave de Country State City', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const lookup = (path) => request(path, 'GET', undefined, token);
   const locations = '/locations/countries';
-  const countries = await request(locations);
+  const countries = await lookup(locations);
   assert.equal(countries.status, 200);
   assert.ok((await countries.json()).some(({ code, name }) => code === 'CO' && name === 'Colombia'));
-  const states = await request(locations + '/co/states');
+  const states = await lookup(locations + '/co/states');
   assert.equal(states.status, 200);
   assert.ok((await states.json()).some(({ code, name }) => code === 'ANT' && name === 'Antioquia'));
-  const cities = await request(locations + '/CO/states/ANT/cities');
+  const cities = await lookup(locations + '/CO/states/ANT/cities');
   assert.equal(cities.status, 200);
   assert.ok((await cities.json()).some(({ name }) => name === 'Medellín'));
-  const empty = await request(locations + '/CO/states/ZZZ/cities');
+  const empty = await lookup(locations + '/CO/states/ZZZ/cities');
   assert.equal(empty.status, 200);
   assert.deepEqual(await empty.json(), []);
-  assert.equal((await request(locations + '/COL/states')).status, 400);
-  assert.equal((await request(locations + '/CO/states/%2f/cities')).status, 400);
+  assert.equal((await lookup(locations + '/COL/states')).status, 400);
+  assert.equal((await lookup(locations + '/CO/states/%2f/cities')).status, 400);
+});
+
+test('Solo el superadministrador puede consultar el catálogo de ubicaciones', async () => {
+  const token = await login('admin@pokecenter.com', 'Tienda123!', 'STORE_ADMIN');
+  for (const path of ['/countries', '/countries/CO/states', '/countries/CO/states/ANT/cities']) {
+    assert.equal((await request('/locations' + path)).status, 401);
+    assert.equal((await request('/locations' + path, 'GET', undefined, token)).status, 403);
+  }
 });
 
 test('Country State City usa la clave solo en el servidor, comparte solicitudes y permite reintentar', async () => {
