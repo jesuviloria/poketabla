@@ -1,51 +1,9 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
-import { CanActivateFn, Router, RouterLink, RouterOutlet, Routes } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
-import { adminHome, Api } from './api';
-import { Directory } from './directory';
-import { Login } from './login';
-import { Standings } from './standings';
-import { StoreAdmin } from './store-admin';
-import { SuperAdmin } from './super-admin';
-
-const roleGuard = (scope: 'store' | 'owner'): CanActivateFn => async (route) => {
-  const api = inject(Api);
-  const router = inject(Router);
-  const login = (motivo: string) => router.createUrlTree(['/login'], { queryParams: { motivo } });
-  if (!api.currentUser()) return login('acceso');
-
-  try {
-    const user = await api.checkSession();
-    if (user.role === 'STORE_ADMIN') {
-      const id = route.paramMap.get('id');
-      const aviso = scope === 'owner' ? 'superadmin' : id && id !== user.storeId ? 'tienda' : null;
-      if (aviso) return router.createUrlTree(['/admin'], { queryParams: { aviso } });
-    }
-    return true;
-  } catch (error) {
-    if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
-      api.clear();
-      return login(error.status === 401 ? 'sesion' : 'tienda-inactiva');
-    }
-    return login('verificacion');
-  }
-};
-
-export const routes: Routes = [
-  { path: '', component: Directory, title: 'Tiendas · PokeTabla' },
-  { path: 'tienda/:id', component: Standings, title: 'Clasificación · PokeTabla' },
-  { path: 'stores/:slug', component: Standings, title: 'Clasificación · PokeTabla' },
-  { path: 'login', component: Login, title: 'Iniciar sesión · PokeTabla' },
-  { path: 'admin', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
-  { path: 'admin/:id', component: StoreAdmin, canActivate: [roleGuard('store')], title: 'Administrar tienda · PokeTabla' },
-  { path: 'superadmin', component: SuperAdmin, canActivate: [roleGuard('owner')], title: 'Administración general · PokeTabla' },
-  { path: 'superadmin/tienda/:id', component: Standings, canActivate: [roleGuard('owner')], title: 'Soporte · PokeTabla' },
-  { path: 'super-admin', pathMatch: 'full', redirectTo: 'superadmin' },
-  { path: '**', redirectTo: '' }
-];
+import { adminHome, AuthService } from './core/auth.service';
 
 @Component({
   selector: 'pt-root',
@@ -56,7 +14,7 @@ export const routes: Routes = [
         <a class="brand" routerLink="/" aria-label="PokeTabla: inicio"><span class="brand-mark" aria-hidden="true">✦</span> Poke<span>Tabla</span></a>
         <div class="row nav-links">
           <a pButton variant="text" routerLink="/">Tiendas</a>
-          @if (api.currentUser(); as user) {
+          @if (auth.currentUser(); as user) {
             <a pButton variant="text" [routerLink]="adminHome(user)">Mi panel</a>
             <button pButton type="button" outlined (click)="logout()">Cerrar sesión</button>
           } @else {
@@ -95,8 +53,8 @@ export const routes: Routes = [
   `
 })
 export class App {
-  readonly api = inject(Api);
+  readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly adminHome = adminHome;
-  logout() { this.api.clear(); void this.router.navigateByUrl('/'); }
+  logout() { this.auth.clear(); void this.router.navigateByUrl('/'); }
 }

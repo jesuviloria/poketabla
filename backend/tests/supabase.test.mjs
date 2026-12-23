@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { openSupabaseDatabase } from './data.mjs';
-import { createApp } from './server.mjs';
+import { createApp } from '../src/app.mjs';
+import { openStateRepository } from '../src/repositories/state.repository.mjs';
 
 const key = 'local-test-key';
 const email = 'supabase-test@example.com';
@@ -85,7 +85,8 @@ test('Supabase inicializa una sola vez y otros servidores leen los cambios sin r
 
 test('Supabase reintenta conflictos sin perder cambios y no publica una mutación que falla', async (t) => {
   const mock = await mockPostgrest(t, { concurrentWrites: true });
-  const [first, second] = await Promise.all([1, 2].map(() => openSupabaseDatabase(mock.url, key, false, email, password)));
+  const options = { supabaseUrl: mock.url, supabaseKey: key, demo: false, ownerEmail: email, ownerPassword: password };
+  const [first, second] = await Promise.all([1, 2].map(() => openStateRepository(options)));
   assert.equal(mock.inserts, 1);
   const results = await Promise.all([first, second].map((db, i) => db.update((draft) => {
     draft.stores.push({ id: 'store-' + i });

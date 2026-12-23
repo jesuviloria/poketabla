@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import XLSX from 'xlsx';
-import { createApp } from './server.mjs';
-import { mergePlayers } from './spreadsheet.mjs';
+import { createApp } from '../src/app.mjs';
+import { mergePlayers } from '../src/domain/spreadsheet.mjs';
 
 let dir, server, base, dbPath;
 const options = { demo: true, supabaseUrl: '', supabaseKey: '' };

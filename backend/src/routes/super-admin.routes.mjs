@@ -1,0 +1,79 @@
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import { newCode } from '../domain/access-code.mjs';
+import { activeUser, requireOwner } from '../domain/permissions.mjs';
+import { userInfo, viewStore } from '../domain/state-views.mjs';
+import { fail, hashPassword, required } from '../domain/validation.mjs';
+import { owner, storeScope } from '../middlewares/auth.middleware.mjs';
+
+export function superAdminRoutes(db, auth) {
+  const router = Router();
+  const updateAsOwner = (req, fn) => db.update((draft) => {
+    requireOwner(activeUser(draft, req.user.id, req.user.version));
+    return fn(draft);
+  });
+
+  router.use(auth, owner);
+  router.get('/dashboard', (req, res) => {
+    const { stores, tournaments, users, uploads } = req.snapshot;
+    const activeStoreIds = new Set(stores.filter((store) => store.active).map((store) => store.id));
+    const players = new Set(tournaments.flatMap((t) => t.players.map((p) => p.popId ? 'id:' + p.popId : 'name:' + p.name.toLowerCase())));
+    res.json({ stores, users: users.filter((u) => u.role === 'STORE_ADMIN').map(userInfo), stats: {
+      stores: stores.length, tournaments: tournaments.filter((t) => t.active && activeStoreIds.has(t.storeId)).length,
+      players: players.size, uploads: uploads.length
+    } });
+  });
+  router.put('/stores', async (req, res) => {
+    const { id, active } = req.body ?? {};
+    const name = required(req.body?.name, 'Nombre de la tienda');
+    const city = required(req.body?.city, 'Ciudad');
+    if (typeof active !== 'boolean') throw fail(400, 'Selecciona el estado de la tienda.');
+    const store = await updateAsOwner(req, (draft) => {
+      const item = id ? draft.stores.find((s) => s.id === id) : { id: randomUUID(), code: newCode() };
+      if (!item) throw fail(404, 'No se encontró la tienda.');
+      Object.assign(item, { name, city, active });
+      if (!id) draft.stores.push(item);
+      return item;
+    });
+    res.status(id ? 200 : 201).json(store);
+  });
+  router.get('/stores/:id/standings', storeScope, (req, res) => res.json(viewStore(req.snapshot, req.store, true)));
+  router.post('/users', async (req, res) => {
+    const email = required(req.body?.email, 'Correo electrónico', 254).toLowerCase();
+    const name = required(req.body?.name, 'Nombre');
+    const { storeId, password } = req.body ?? {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, 'Ingresa un correo válido.');
+    const hash = await hashPassword(password);
+    const user = await updateAsOwner(req, (draft) => {
+      if (!draft.stores.some((s) => s.id === storeId)) throw fail(400, 'Selecciona una tienda válida.');
+      if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
+      const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0 };
+      draft.users.push(item);
+      return userInfo(item);
+    });
+    res.status(201).json(user);
+  });
+  router.patch('/users/:id', async (req, res) => {
+    const { active, password } = req.body ?? {};
+    if (typeof active !== 'boolean' && password === undefined) throw fail(400, 'No se indicó ningún cambio.');
+    const hash = password === undefined ? undefined : await hashPassword(password);
+    const result = await updateAsOwner(req, (draft) => {
+      const user = draft.users.find((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
+      if (!user) throw fail(404, 'No se encontró el administrador de tienda.');
+      if (typeof active === 'boolean') user.active = active;
+      if (hash) user.hash = hash;
+      user.version++;
+      return userInfo(user);
+    });
+    res.json(result);
+  });
+  router.delete('/users/:id', async (req, res) => {
+    await updateAsOwner(req, (draft) => {
+      const index = draft.users.findIndex((entry) => entry.id === req.params.id && entry.role === 'STORE_ADMIN');
+      if (index === -1) throw fail(404, 'No se encontró el administrador de tienda.');
+      draft.users.splice(index, 1);
+    });
+    res.sendStatus(204);
+  });
+  return router;
+}

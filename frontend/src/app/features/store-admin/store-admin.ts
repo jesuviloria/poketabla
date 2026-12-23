@@ -12,7 +12,10 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { map } from 'rxjs';
-import { Api, errorText, StorePanel, Tournament, Upload } from './api';
+import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
+import { errorText } from '../../core/http-error';
+import { StorePanel, Tournament, Upload } from '../../core/models';
 
 interface Feedback { message: string; error: boolean; }
 
@@ -32,13 +35,14 @@ const accessNotices = new Map([
   `
 })
 export class StoreAdmin {
-  private readonly api = inject(Api);
+  private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly confirmation = inject(ConfirmationService);
   private readonly tournamentNameInput = viewChild<ElementRef<HTMLInputElement>>('tournamentNameInput');
-  readonly owner = this.api.currentUser()?.role === 'SUPER_ADMIN';
+  readonly owner = this.auth.currentUser()?.role === 'SUPER_ADMIN';
   readonly accessNotice = toSignal(this.route.queryParamMap.pipe(map((params) => accessNotices.get(params.get('aviso') ?? ''))));
   private id = '';
   private revision = 0;
@@ -68,7 +72,7 @@ export class StoreAdmin {
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       this.revision++;
-      this.id = params.get('id') ?? this.api.currentUser()?.storeId ?? '';
+      this.id = params.get('id') ?? this.auth.currentUser()?.storeId ?? '';
       this.panel.set(null);
       this.busy.set(false);
       this.file.set(null);

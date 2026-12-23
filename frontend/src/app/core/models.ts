@@ -1,0 +1,20 @@
+export interface Store { id: string; name: string; city: string; tournamentCount: number; }
+export interface ManagedStore { id: string; name: string; city: string; code: string; active: boolean; }
+export interface User {
+  id: string; name: string; email: string; active: boolean;
+  role: 'SUPER_ADMIN' | 'STORE_ADMIN'; storeId?: string;
+}
+export interface Player {
+  position: number; name: string; popId: string; category: string;
+  wins: number; ties: number; losses: number; points: number;
+}
+export interface Tournament { id: string; name: string; active: boolean; playerCount: number; }
+export interface StandingsView { store: Store; tournaments: (Tournament & { players: Player[] })[]; }
+export interface Upload {
+  id: string; tournamentId: string; filename: string; mode: 'replace' | 'accumulate'; rows: number; at: string;
+}
+export interface StorePanel { store: ManagedStore; tournaments: Tournament[]; uploads: Upload[]; }
+export interface Dashboard {
+  stores: ManagedStore[]; users: User[];
+  stats: { stores: number; tournaments: number; players: number; uploads: number };
+}

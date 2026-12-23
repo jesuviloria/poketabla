@@ -14,7 +14,9 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ToastModule } from 'primeng/toast';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
-import { Api, Dashboard, errorText, ManagedStore, User } from './api';
+import { ApiService } from '../../core/api.service';
+import { errorText } from '../../core/http-error';
+import { Dashboard, ManagedStore, User } from '../../core/models';
 
 const nonBlank: ValidatorFn = ({ value }) => value.trim() ? null : { required: true };
 const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(value).length <= 72 ? null : { maxBytes: true };
@@ -26,7 +28,7 @@ const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(va
   styles: `.stats { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .stats strong { display: block; font-size: 2rem; } .stats span { color: var(--muted); font-weight: 650; } @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`
 })
 export class SuperAdmin {
-  private readonly api = inject(Api);
+  private readonly api = inject(ApiService);
   private readonly confirmation = inject(ConfirmationService);
   private readonly messages = inject(MessageService);
   private readonly clipboard = inject(Clipboard);
