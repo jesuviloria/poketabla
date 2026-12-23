@@ -86,6 +86,28 @@ test('Country State City usa la clave solo en el servidor, comparte solicitudes 
   assert.equal(calls, 2);
 });
 
+test('Country State City interpreta 404 de estados y ciudades como listas vacías', async () => {
+  const calls = [];
+  const service = createLocationService('test-key', async (url) => {
+    calls.push(new URL(url).pathname);
+    return new Response(null, { status: 404 });
+  });
+  assert.deepEqual(await service.states('SG'), []);
+  assert.deepEqual(await service.cities('CO', 'ANT'), []);
+  assert.deepEqual(await service.states('SG'), []);
+  await assert.rejects(service.countries(), { status: 503 });
+  assert.deepEqual(calls, ['/v1/countries/SG/states', '/v1/countries/CO/states/ANT/cities', '/v1/countries']);
+});
+
+test('Se puede crear una tienda de un país sin departamento con una ciudad escrita a mano', async () => {
+  const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
+  const input = { name: 'Tienda sin departamento', country: 'Singapore', countryCode: 'SG', city: 'Singapore', active: false };
+  const created = await request('/superadmin/stores', 'POST', { ...input, state: '', stateCode: '' }, token);
+  assert.equal(created.status, 201);
+  const { id, code, ...store } = await created.json();
+  assert.deepEqual(store, input);
+});
+
 test('La ubicación se guarda al crear y editar y no se pierde con el endpoint anterior', async () => {
   const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
   const location = { country: 'Colombia', countryCode: 'CO', state: 'Antioquia', stateCode: 'ANT', city: 'Medellín', place: 'Centro' };

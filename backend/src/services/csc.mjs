@@ -16,6 +16,7 @@ export function createLocationService(apiKey, fetcher = fetch) {
           const response = await fetcher(endpoint + path, {
             headers: { 'X-CSCAPI-KEY': apiKey }, redirect: 'error', signal: AbortSignal.timeout(5000)
           });
+          if (response.status === 404 && path !== '/countries') return [];
           if (!response.ok) throw new Error();
           rows = await response.json();
           if (!Array.isArray(rows) || !rows.every((row) =>
