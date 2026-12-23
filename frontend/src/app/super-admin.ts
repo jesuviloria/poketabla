@@ -1,6 +1,6 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, FormGroupDirective, FormsModule, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -151,6 +151,7 @@ export class SuperAdmin {
   private readonly dialog = inject(MatDialog);
   private readonly clipboard = inject(Clipboard);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly forms = inject(FormBuilder).nonNullable;
   private readonly storeCard = viewChild<ElementRef<HTMLElement>>('storeCard');
   private readonly storeNameInput = viewChild<ElementRef<HTMLInputElement>>('storeNameInput');
@@ -170,7 +171,10 @@ export class SuperAdmin {
   });
   newPassword = '';
 
-  constructor() { void this.run(() => this.load()); }
+  constructor() {
+    this.destroyRef.onDestroy(() => this.snackBar.dismiss());
+    void this.run(() => this.load());
+  }
 
   private async load() { this.dashboard.set(await this.api.request<Dashboard>('GET', '/superadmin/dashboard')); }
 
@@ -207,6 +211,7 @@ export class SuperAdmin {
     if (await this.confirm('Regenerar código', 'El código anterior de ' + entry.name + ' dejará de funcionar.', 'Regenerar')) {
       await this.run(async () => {
         const { code } = await this.api.request<{ code: string }>('POST', '/admin/stores/' + entry.id + '/code');
+        if (this.destroyRef.destroyed) return;
         this.dashboard.update((data) => data && ({
           ...data, stores: data.stores.map((store) => store.id === entry.id ? { ...store, code } : store)
         }));
@@ -277,7 +282,7 @@ export class SuperAdmin {
   }
 
   private notify(message: string) {
-    this.snackBar.open(message, '', { duration: 4000 });
+    if (!this.destroyRef.destroyed) this.snackBar.open(message, '', { duration: 4000 });
   }
 
   private async run(action: () => Promise<void>, onError = (error: unknown) => this.error.set(errorText(error))) {
