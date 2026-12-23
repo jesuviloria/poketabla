@@ -89,6 +89,10 @@ Para activar la recuperación automática desde el inicio de sesión, configura 
 
 Sin `RESEND_API_KEY`, se mantiene la solicitud en el panel general. El superadministrador debe verificar la identidad del solicitante y compartir el enlace por un canal privado.
 
+Con Resend configurado, PokeTabla envía un correo de bienvenida al crear un administrador para una tienda activa. El correo se envía al destinatario registrado e incluye la contraseña temporal, que deberá cambiar al iniciar sesión por primera vez. Verifica el correo del destinatario antes de crear la cuenta y no reutilices contraseñas temporales.
+
+La app envía el HTML directamente, sin necesitar IDs de plantilla. Si quieres usar el editor de Resend, copia el contenido de [Bienvenida](docs/email-templates/bienvenida.html) o [Recuperación](docs/email-templates/recuperar-contrasena.html) y define las variables de texto que aparecen entre llaves. Para envíos directos desde esas plantillas, usa valores escapados para HTML y URLs HTTPS de tu aplicación.
+
 ## Verificación
 
 ```sh

@@ -18,7 +18,7 @@ const resetUser = (data, hash) => data.users.find((user) => user.active &&
   user.passwordResetTokenHash === hash && Date.parse(user.passwordResetExpiresAt) > Date.now());
 const invalidReset = () => fail(400, 'El enlace de recuperación no es válido o ya venció.');
 
-export function authRoutes(db, secret, auth, sendResetEmail) {
+export function authRoutes(db, secret, auth, sendPasswordReset) {
   const router = Router();
   const sendSession = (req, res, user) => {
     const token = jwt.sign({ version: user.version }, secret, { algorithm: 'HS256', subject: user.id, expiresIn: sessionSeconds });
@@ -36,10 +36,10 @@ export function authRoutes(db, secret, auth, sendResetEmail) {
       user.passwordResetTokenHash = digest;
       user.passwordResetExpiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
       delete user.passwordResetRequestedAt;
-      return { id: user.id, email: user.email };
+      return { id: user.id, email: user.email, name: user.name };
     });
     if (!recipient) return;
-    await sendResetEmail(recipient.email, token);
+    await sendPasswordReset({ email: recipient.email, name: recipient.name, token });
     await db.update((draft) => {
       recordAudit(draft, req, null, 'auth.password_reset_email', 'user', recipient.id);
     });
@@ -84,7 +84,7 @@ export function authRoutes(db, secret, auth, sendResetEmail) {
     const input = req.body?.email;
     const email = typeof input === 'string' ? input.trim().toLowerCase() : '';
     const eligible = (user) => user.active && user.role === 'STORE_ADMIN' && user.email === email;
-    if (sendResetEmail) {
+    if (sendPasswordReset) {
       res.json({ message: resetEmailMessage });
       if (email && email.length <= 254) {
         void emailPasswordReset(req, eligible).catch(() => {

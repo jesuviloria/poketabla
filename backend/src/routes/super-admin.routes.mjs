@@ -9,7 +9,7 @@ import { storeLocationChanges } from '../domain/store-location.mjs';
 import { fail, hashPassword, required } from '../domain/validation.mjs';
 import { owner, requireChangedPassword, storeScope } from '../middlewares/auth.middleware.mjs';
 
-export function superAdminRoutes(db, auth) {
+export function superAdminRoutes(db, auth, sendWelcomeEmail) {
   const router = Router();
   const updateAsOwner = (req, fn) => db.update((draft) => {
     requireOwner(activeUser(draft, req.user.id, req.user.version));
@@ -63,15 +63,21 @@ export function superAdminRoutes(db, auth) {
     const { storeId, password } = req.body ?? {};
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, 'Ingresa un correo válido.');
     const hash = await hashPassword(password);
-    const user = await updateAsOwner(req, (draft) => {
-      if (!draft.stores.some((s) => s.id === storeId)) throw fail(400, 'Selecciona una tienda válida.');
+    const { user, storeName, storeActive } = await updateAsOwner(req, (draft) => {
+      const store = draft.stores.find((s) => s.id === storeId);
+      if (!store) throw fail(400, 'Selecciona una tienda válida.');
       if (draft.users.some((entry) => entry.email === email)) throw fail(409, 'Ese correo ya está registrado.');
       const item = { id: randomUUID(), name, email, hash, storeId, role: 'STORE_ADMIN', active: true, version: 0, mustChangePassword: true };
       draft.users.push(item);
       recordAudit(draft, req, req.user, 'user.create', 'user', item.id, { storeId });
-      return userInfo(item);
+      return { user: userInfo(item), storeName: store.name, storeActive: store.active };
     });
     res.status(201).json(user);
+    if (sendWelcomeEmail && storeActive) {
+      void sendWelcomeEmail({ email, name, storeName, temporaryPassword: password }).catch(() => {
+        console.error('No se pudo enviar el correo de bienvenida.');
+      });
+    }
   });
   router.patch('/users/:id', async (req, res) => {
     const { active, password } = req.body ?? {};
