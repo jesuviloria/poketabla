@@ -75,15 +75,16 @@ export const routes: Routes = [
   styles: `
     :host { min-height: 100dvh; display: flex; flex-direction: column; }
     main { flex: 1; }
-    .site-header { background: #101b2c; color: white; }
+    .site-header { background: var(--ink); color: white; border-bottom: 1px solid #ffffff24; }
     nav { min-height: 70px; padding-block: 10px; }
     .brand { text-decoration: none; color: white; font-size: 1.28rem; font-weight: 900; letter-spacing: -.04em; display: flex; align-items: center; }
     .brand > span:last-child { color: var(--gold); }
-    .brand .brand-mark { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 10px; margin-right: 10px; color: #101b2c; background: var(--gold); }
+    .brand .brand-mark { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 12px; margin-right: 10px; color: var(--ink); background: var(--gold); }
     .nav-links { gap: 4px; }
     .nav-links .p-button { color: #fff; border-color: #ffffff4d; }
     .nav-links .p-button-text { border-color: transparent; }
     .nav-links .p-button:hover { background: #ffffff19; }
+    .brand:focus-visible, .nav-links .p-button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; padding: 22px 0; }
     footer strong { color: var(--ink); }
     @media (max-width: 560px) { .brand { min-height: 44px; } }

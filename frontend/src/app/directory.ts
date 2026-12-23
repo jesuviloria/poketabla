@@ -141,14 +141,15 @@ export class StoreAccessForm {
     </p-dialog>
   `,
   styles: `
-    .hero { color: white; background: radial-gradient(ellipse at 85% 35%, #234e9a 0, transparent 54%), #13243f; overflow: hidden; }
+    .hero { color: white; background: radial-gradient(ellipse at 85% 35%, var(--blue) 0, transparent 65%), var(--ink); overflow: hidden; }
     .hero-layout { min-height: 360px; padding-block: 54px; display: grid; grid-template-columns: 1.3fr 1fr; align-items: center; gap: 18px; }
     .hero .eyebrow { color: #a9c8ff; }
     h1 { margin-block: 12px; font-size: clamp(2.7rem, 6vw, 5rem); line-height: .98; letter-spacing: -.065em; }
     h1 em { color: var(--gold); font-style: normal; }
     .hero-copy { color: #d4dff0; max-width: 47ch; margin-bottom: 22px; }
-    .hero a { background: var(--gold); border-color: var(--gold); color: #17213a; }
-    .hero a:hover { background: #ffe695; border-color: #ffe695; }
+    .hero a { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+    .hero a:hover { background: var(--gold-soft); border-color: var(--gold-soft); }
+    .hero a:focus-visible { outline-color: var(--gold); }
     .emblem { width: min(100%, 290px); aspect-ratio: 1; justify-self: center; border-radius: 50%; display: grid; place-items: center; border: 1px solid #ffffff33; box-shadow: 0 0 0 24px #ffffff09, 0 0 0 55px #ffffff09; }
     .ball { width: 75%; aspect-ratio: 1; border: 9px solid #101b2c; border-radius: 50%; background: linear-gradient(#ff706d 47%, #101b2c 47% 53%, #dceafb 53%); display: grid; place-items: center; transform: rotate(-18deg); box-shadow: 0 16px 25px #08142777; }
     .ball span { width: 28%; aspect-ratio: 1; border: 8px solid #101b2c; border-radius: 50%; background: white; box-shadow: inset 0 0 0 5px #dceafb; }
@@ -156,9 +157,9 @@ export class StoreAccessForm {
     .store-search { width: min(100%, 450px); }
     .store-search input { width: auto; flex: 1 1 180px; }
     .city { margin-top: 1px; }
-    .store-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: #ffeaca; color: #774408; font-weight: 850; }
-    .store-mark[data-accent="1"] { background: #dceafe; color: #224b8d; }
-    .store-mark[data-accent="2"] { background: #d9f1e9; color: #1a6051; }
+    .store-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: var(--gold-soft); color: var(--ink); font-weight: 850; }
+    .store-mark[data-accent="1"] { background: var(--p-primary-100); color: var(--blue); }
+    .store-mark[data-accent="2"] { background: #e2e8f0; color: var(--muted); }
     article h2 { overflow-wrap: anywhere; font-size: 1.2rem; }
     article p-button { justify-self: start; }
     @media (max-width: 650px) {

@@ -2,14 +2,14 @@
 
 :root {
   color-scheme: light;
-  --ink: #14213a;
-  --muted: #50617a;
-  --blue: #2454bc;
-  --line: #dce4f0;
-  --background: #f5f7fc;
-  --gold: #ffdb68;
-  --p-card-border-radius: 20px;
-  --p-card-shadow: 0 8px 26px #14213a0a;
+  --ink: var(--p-primary-700, #0f1e3a);
+  --blue: var(--p-primary-color, #1e3a8a);
+  --muted: #475569;
+  --line: #dbe4ef;
+  --background: #f8fafc;
+  --gold: #facc15;
+  --gold-soft: #fef3c7;
+  --panel-radius: 16px;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; color: var(--ink); background: var(--background); line-height: 1.5; }
@@ -22,7 +22,7 @@ button, input { font: inherit; }
 .eyebrow { color: var(--blue); font-size: .73rem; font-weight: 850; letter-spacing: .13em; text-transform: uppercase; }
 .page-title { margin-top: 5px; font-size: clamp(2rem, 5vw, 3.3rem); line-height: 1.08; letter-spacing: -.045em; overflow-wrap: anywhere; }
 .subtitle { color: var(--muted); margin-top: 10px; }
-.panel { background: white; border: 1px solid var(--line); border-radius: 20px; padding: clamp(14px, 3.5vw, 26px); min-width: 0; }
+.panel { background: white; border: 1px solid var(--line); border-radius: var(--panel-radius); padding: clamp(14px, 3.5vw, 26px); min-width: 0; }
 .panel h2 { font-size: 1.22rem; letter-spacing: -.018em; }
 .stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -34,7 +34,7 @@ button, input { font: inherit; }
 .field input, .field p-select, .field p-password { width: 100%; min-width: 0; }
 .field small { color: var(--muted); }
 .error { background: #ffebe9; color: #8c251b; border-radius: 10px; padding: 10px 14px; }
-.status { background: #e7effc; color: #173877; border-radius: 10px; padding: 10px 14px; }
+.status { background: var(--p-primary-50); color: var(--blue); border-radius: 12px; padding: 10px 14px; }
 .empty { color: var(--muted); border: 1px dashed #b9c8df; border-radius: 14px; padding: 24px; text-align: center; }
 .table-wrap { max-width: 100%; min-width: 0; }
 .item-row { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -42,6 +42,7 @@ button, input { font: inherit; }
 .cell-meta { color: var(--muted); font-size: .9rem; }
 .actions { justify-content: flex-end; }
 .p-button { max-width: 100%; white-space: normal; text-decoration: none; }
+.p-card { border: 1px solid var(--line); }
 .p-select-label, .p-select-option-label { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .p-select-overlay { max-width: 92vw; }
 .p-toast { max-width: calc(100vw - 32px); }
