@@ -56,9 +56,11 @@ async function scores(code = 'PIKA2026') {
   return res.json();
 }
 
-function fileImport(mode, rows, format = 'xlsx', targetId = tourId) {
+function fileImport(mode, rows, format = 'xlsx', targetId = tourId, range) {
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Resultados');
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  if (range) sheet['!ref'] = range;
+  XLSX.utils.book_append_sheet(book, sheet, 'Resultados');
   const file = XLSX.write(book, { type: 'buffer', bookType: format });
   const form = new FormData();
   form.set('mode', mode);
@@ -286,7 +288,7 @@ test('Excel conserva el formato de los campos de texto pero usa el valor real de
     [...offset, ...header],
     [...offset, { t: 'n', v: 3, z: '"Jugador "00' }, { t: 'n', v: 12345, z: '0000000' },
       { t: 'n', v: 1, z: '"Div-"00' }, { t: 'n', v: 4, z: '0.00' }, { t: 'n', v: 12, z: 'm/d/yyyy' }]
-  ]);
+  ], 'xlsx', tourId, 'C2:G3');
   assert.equal(formatted.status, 201);
   assert.deepEqual(await importedPlayers(),
     [{ name: 'Jugador 03', popId: '0012345', category: 'Div-01', wins: 4, ties: 0, losses: 0, points: 12, position: 1 }]);
