@@ -57,14 +57,14 @@
         @if (data.tournaments.length) {
           <form class="stack" (ngSubmit)="importFile(fileInput)">
             <div class="field">
-              <label for="upload-tournament">Torneo</label>
+              <label id="upload-tournament-label" for="upload-tournament">Torneo</label>
               <p-select inputId="upload-tournament" name="target" [(ngModel)]="selectedTournamentId" [options]="tournamentOptions()"
-                optionLabel="label" optionValue="id" appendTo="body" [disabled]="busy()" required />
+                ariaLabelledBy="upload-tournament-label" optionLabel="label" optionValue="id" appendTo="body" [disabled]="busy()" required />
             </div>
             <div class="field">
-              <label for="upload-mode">Modo de actualización</label>
+              <label id="upload-mode-label" for="upload-mode">Modo de actualización</label>
               <p-select inputId="upload-mode" name="mode" [(ngModel)]="mode" [options]="modes"
-                optionLabel="label" optionValue="value" appendTo="body" [disabled]="busy()" />
+                ariaLabelledBy="upload-mode-label" optionLabel="label" optionValue="value" appendTo="body" [disabled]="busy()" />
               <small>{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
             </div>
             <div class="file-picker">
