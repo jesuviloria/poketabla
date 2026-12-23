@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -8,11 +9,16 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { Api, errorText, StorePanel, Tournament, Upload } from './api';
 import { Confirm } from './confirm';
 
 interface Feedback { message: string; error: boolean; }
+
+const accessNotices = new Map([
+  ['superadmin', 'No tienes permiso para acceder al panel de Super Administrador.'],
+  ['tienda', 'No tienes permiso para administrar esta tienda.']
+]);
 
 @Component({
   imports: [DatePipe, FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule,
@@ -30,6 +36,7 @@ interface Feedback { message: string; error: boolean; }
           }
         }
       </div>
+      @if (accessNotice(); as message) { <p class="status" role="status">{{ message }}</p> }
       @if (pageFeedback(); as feedback) {
         <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
       }
@@ -126,8 +133,10 @@ export class StoreAdmin {
   private readonly dialog = inject(MatDialog);
   private readonly tournamentNameInput = viewChild<ElementRef<HTMLInputElement>>('tournamentNameInput');
   readonly owner = this.api.currentUser()?.role === 'SUPER_ADMIN';
-  private readonly id = this.route.snapshot.paramMap.get('id') ?? this.api.currentUser()?.storeId;
-  private readonly endpoint = '/admin/stores/' + this.id;
+  readonly accessNotice = toSignal(this.route.queryParamMap.pipe(map((params) => accessNotices.get(params.get('aviso') ?? ''))));
+  private id = '';
+  private revision = 0;
+  private get endpoint() { return '/admin/stores/' + encodeURIComponent(this.id); }
   readonly panel = signal<StorePanel | null>(null);
   private readonly tournamentNameCounts = computed(() => {
     const counts = new Map<string, number>();
@@ -144,14 +153,28 @@ export class StoreAdmin {
   mode: Upload['mode'] = 'replace';
 
   constructor() {
-    if (this.id) void this.run(() => this.load());
-    else this.pageFeedback.set({ error: true, message: 'Selecciona una tienda desde la administración general.' });
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.revision++;
+      this.id = params.get('id') ?? this.api.currentUser()?.storeId ?? '';
+      this.panel.set(null);
+      this.busy.set(false);
+      this.file.set(null);
+      this.pageFeedback.set(null);
+      this.uploadFeedback.set(null);
+      this.target = '';
+      this.mode = 'replace';
+      this.edit();
+      if (this.id) void this.run(async (revision) => { await this.load(revision); });
+      else this.pageFeedback.set({ error: true, message: 'Selecciona una tienda desde la administración general.' });
+    });
   }
 
-  private async load() {
+  private async load(revision: number) {
     const data = await this.api.request<StorePanel>('GET', this.endpoint);
+    if (revision !== this.revision) return false;
     this.panel.set(data);
     if (!this.target) this.target = data.tournaments[0]?.id ?? '';
+    return true;
   }
 
   edit(tournament?: Tournament) {
@@ -183,29 +206,33 @@ export class StoreAdmin {
 
   saveTournament() {
     if (!this.editing.name.trim()) return;
-    void this.run(async () => {
+    void this.run(async (revision) => {
       await this.api.request('PUT', this.endpoint + '/tournaments', this.editing);
+      if (revision !== this.revision) return;
       this.edit();
-      await this.load();
-      return 'Torneo guardado.';
+      if (await this.load(revision)) return 'Torneo guardado.';
     }, this.tournamentFeedback);
   }
 
   copy(code: string) {
-    void this.run(async () => {
+    void this.run(async (revision) => {
       try { await navigator.clipboard.writeText(code); return 'Código copiado.'; }
-      catch { this.pageFeedback.set({ error: true, message: 'No se pudo copiar el código. Puedes seleccionarlo y copiarlo manualmente.' }); }
+      catch {
+        if (revision === this.revision) {
+          this.pageFeedback.set({ error: true, message: 'No se pudo copiar el código. Puedes seleccionarlo y copiarlo manualmente.' });
+        }
+      }
     });
   }
 
   async regenerate() {
+    const current = this.revision;
     const confirmed = await firstValueFrom(this.dialog.open(Confirm, { data: {
       title: 'Regenerar código de acceso', message: 'El código anterior dejará de funcionar inmediatamente.', action: 'Regenerar'
     } }).afterClosed());
-    if (confirmed) await this.run(async () => {
+    if (confirmed && current === this.revision) await this.run(async (revision) => {
       await this.api.request('POST', this.endpoint + '/code');
-      await this.load();
-      return 'Nuevo código generado.';
+      if (revision === this.revision && await this.load(revision)) return 'Nuevo código generado.';
     });
   }
 
@@ -216,27 +243,29 @@ export class StoreAdmin {
   importFile(input: HTMLInputElement) {
     const file = this.file();
     if (!file || !this.target) return;
-    void this.run(async () => {
+    void this.run(async (revision) => {
       const body = new FormData();
       body.set('mode', this.mode);
       body.set('file', file);
       const entry = await this.api.request<Upload>('POST', '/admin/tournaments/' + this.target + '/import', body);
+      if (revision !== this.revision) return;
       this.file.set(null);
       input.value = '';
-      await this.load();
+      if (!await this.load(revision)) return;
       return 'Tabla actualizada · ' + (entry.rows === 1 ? '1 fila procesada.' : entry.rows + ' filas procesadas.');
     }, this.uploadFeedback);
   }
 
-  private async run(action: () => Promise<string | void>, feedback = this.pageFeedback) {
+  private async run(action: (revision: number) => Promise<string | void>, feedback = this.pageFeedback) {
     if (this.busy()) return;
+    const revision = this.revision;
     this.busy.set(true);
     feedback.set(null);
     try {
-      const message = await action();
-      if (message) feedback.set({ error: false, message });
+      const message = await action(revision);
+      if (revision === this.revision && message) feedback.set({ error: false, message });
     }
-    catch (error) { feedback.set({ error: true, message: errorText(error) }); }
-    finally { this.busy.set(false); }
+    catch (error) { if (revision === this.revision) feedback.set({ error: true, message: errorText(error) }); }
+    finally { if (revision === this.revision) this.busy.set(false); }
   }
 }
