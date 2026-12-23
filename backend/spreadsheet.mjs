@@ -3,6 +3,8 @@ import XLSX from 'xlsx';
 const maxRows = 5000;
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 const header = (value) => fold(value).replace(/[^a-z0-9]/g, '');
+const playerNameKey = (name) => name.trim().toLowerCase().normalize('NFD')
+  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '');
 const fields = {
   name: ['jugador', 'nombre', 'player'],
   popId: ['popid', 'id'],
@@ -60,11 +62,11 @@ export function mergePlayers(existing, incoming, accumulate) {
   const byName = new Map();
   const index = (player) => {
     if (player.popId) byPopId.set(player.popId, player);
-    else byName.set(fold(player.name), player);
+    else byName.set(playerNameKey(player.name), player);
   };
   players.forEach(index);
   for (const row of incoming) {
-    const match = row.popId ? byPopId.get(row.popId) : byName.get(fold(row.name));
+    const match = row.popId ? byPopId.get(row.popId) : byName.get(playerNameKey(row.name));
     if (match && (!accumulate || seen.has(match))) {
       throw new Error('Hay un jugador repetido en el archivo: ' + row.name + '.');
     }

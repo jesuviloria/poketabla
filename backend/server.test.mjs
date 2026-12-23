@@ -288,3 +288,11 @@ test('Las cargas de 5.000 jugadores acumulan resultados y detectan duplicados si
   assert.match((await duplicate.json()).error, /repetido/);
   assert.deepEqual(await importedPlayers(), before);
 });
+
+test('La comparación de nombres conserva la eñe e ignora mayúsculas y tildes de vocales', async () => {
+  const headers = ['Jugador', 'Puntos'];
+  assert.equal((await fileImport('replace', [headers, ['José Peña', 1], ['José Pena', 2]])).status, 201);
+  assert.equal((await fileImport('accumulate', [headers, ['JOSE PEN\u0303A', 3], ['JOSE PENA', 5]])).status, 201);
+  assert.deepEqual((await importedPlayers()).map(({ name, points }) => [name.normalize('NFC'), points]),
+    [['JOSE PENA', 7], ['JOSE PEÑA', 4]]);
+});
