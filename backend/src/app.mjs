@@ -1,0 +1,38 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import express from 'express';
+import helmet from 'helmet';
+import { frontendRoot, runtimeConfig } from './config/runtime.mjs';
+import { fail } from './domain/validation.mjs';
+import { authenticate } from './middlewares/auth.middleware.mjs';
+import { handleError } from './middlewares/error.middleware.mjs';
+import { openStateRepository } from './repositories/state.repository.mjs';
+import { authRoutes } from './routes/auth.routes.mjs';
+import { publicRoutes } from './routes/public.routes.mjs';
+import { storeAdminRoutes } from './routes/store-admin.routes.mjs';
+import { superAdminRoutes } from './routes/super-admin.routes.mjs';
+
+export async function createApp(options) {
+  const config = runtimeConfig(options);
+  const { demo, secret, trustProxy } = config;
+  const db = await openStateRepository(config);
+  const app = express();
+  app.locals.storageEngine = db.name;
+  if (trustProxy > 0) app.set('trust proxy', trustProxy);
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
+  app.use(express.json({ limit: '32kb' }));
+  app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
+  app.use('/api', publicRoutes(db, demo), authRoutes(db, secret));
+  const auth = authenticate(db, secret);
+  app.use('/api/admin', storeAdminRoutes(db, auth));
+  app.use('/api/superadmin', superAdminRoutes(db, auth));
+
+  app.use('/api', (_req, _res) => { throw fail(404, 'No se encontró el recurso.'); });
+  if (existsSync(resolve(frontendRoot, 'index.html'))) {
+    app.use(express.static(frontendRoot));
+    app.get('/{*path}', (_req, res) => res.sendFile('index.html', { root: frontendRoot }));
+  }
+  app.use(handleError);
+  return app;
+}

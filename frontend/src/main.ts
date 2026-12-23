@@ -8,7 +8,8 @@ import { definePreset } from '@primeng/themes';
 import Aura from '@primeng/themes/aura';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
-import { App, routes } from './app/app';
+import { App } from './app/app';
+import { routes } from './app/app.routes';
 
 const pokeTablaTheme = definePreset(Aura, {
   semantic: {

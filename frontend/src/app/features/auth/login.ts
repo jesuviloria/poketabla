@@ -7,7 +7,9 @@ import { CardModule } from 'primeng/card';
 import { InputTextModule } from 'primeng/inputtext';
 import { PasswordModule } from 'primeng/password';
 import { map } from 'rxjs';
-import { adminHome, Api, errorText } from './api';
+import { ApiService } from '../../core/api.service';
+import { adminHome, AuthService } from '../../core/auth.service';
+import { errorText } from '../../core/http-error';
 
 const notices = new Map([
   ['acceso', 'Inicia sesión para acceder a esta sección.'],
@@ -51,7 +53,8 @@ const notices = new Map([
   styles: `.login { max-width: 480px; }`
 })
 export class Login {
-  private readonly api = inject(Api);
+  private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly notice = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((params) => notices.get(params.get('motivo') ?? ''))));
   readonly busy = signal(false);
@@ -74,7 +77,7 @@ export class Login {
     if (this.busy()) return;
     this.error.set('');
     this.busy.set(true);
-    try { await this.router.navigateByUrl(adminHome(await this.api.login(this.email, this.password))); }
+    try { await this.router.navigateByUrl(adminHome(await this.auth.login(this.email, this.password))); }
     catch (error) { this.error.set(errorText(error)); }
     finally { this.busy.set(false); }
   }

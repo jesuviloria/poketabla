@@ -1,83 +1,17 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
-import { Api, errorText, fold, savedStoreCode, saveStoreCode, StandingsView, Store } from './api';
-
-@Component({
-  selector: 'pt-store-access-form',
-  imports: [FormsModule, ButtonModule, InputTextModule],
-  template: `
-    <form class="stack" (ngSubmit)="unlock()" [attr.aria-busy]="busy()">
-      <div class="field">
-        <label for="store-code">Código de acceso</label>
-        <input pInputText id="store-code" [ngModel]="code()" (ngModelChange)="edit($event)" name="code" required maxlength="32"
-          autocomplete="off" autocapitalize="characters" spellcheck="false" [readonly]="busy()"
-          [attr.aria-describedby]="ariaDescribedBy()" />
-      </div>
-      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-      <div class="row actions">
-        <ng-content />
-        <p-button type="submit" [loading]="busy()" [disabled]="!code().trim()"
-          [label]="busy() ? 'Consultando…' : 'Ver tablas'" />
-      </div>
-    </form>
-  `,
-  styles: `.field { width: min(100%, 380px); } .actions { justify-content: flex-end; }`
-})
-export class StoreAccessForm {
-  private readonly api = inject(Api);
-  private readonly destroyRef = inject(DestroyRef);
-  private revision = 0;
-  readonly storeId = input.required<string>();
-  readonly ariaDescribedBy = input<string | null>(null);
-  readonly unlocked = output<StandingsView>();
-  readonly storeUnavailable = output<string>();
-  readonly error = signal('');
-  readonly busy = signal(false);
-  readonly code = signal('');
-
-  ngOnChanges() {
-    this.revision++;
-    this.code.set('');
-    this.error.set('');
-    this.busy.set(false);
-  }
-
-  edit(value: string) {
-    this.code.set(value);
-    this.error.set('');
-  }
-
-  async unlock() {
-    const code = this.code().trim();
-    if (this.busy() || !code) return;
-    const revision = this.revision;
-    const isCurrent = () => !this.destroyRef.destroyed && revision === this.revision;
-    this.error.set('');
-    this.busy.set(true);
-    try {
-      const id = this.storeId();
-      const view = await this.api.storeStandings(id, code);
-      if (!isCurrent()) return;
-      saveStoreCode(id, code);
-      this.unlocked.emit(view);
-    } catch (error) {
-      if (!isCurrent()) return;
-      const message = errorText(error);
-      this.error.set(message);
-      if (error instanceof HttpErrorResponse && error.status === 404) this.storeUnavailable.emit(message);
-    } finally {
-      if (isCurrent()) this.busy.set(false);
-    }
-  }
-}
+import { ApiService } from '../../core/api.service';
+import { errorText } from '../../core/http-error';
+import { StandingsView, Store } from '../../core/models';
+import { savedStoreCode } from '../../core/store-code';
+import { fold } from '../../shared/normalize-text';
+import { StoreAccessForm } from '../../shared/store-access/store-access-form';
 
 @Component({
   imports: [ButtonModule, CardModule, DialogModule, InputTextModule, TagModule, StoreAccessForm],
@@ -170,7 +104,7 @@ export class StoreAccessForm {
   `
 })
 export class Directory {
-  private readonly api = inject(Api);
+  private readonly api = inject(ApiService);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('storeSearch');

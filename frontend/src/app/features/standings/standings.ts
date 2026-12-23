@@ -8,11 +8,17 @@ import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { Api, errorText, fold, Player, savedStoreCode, StandingsView, Store } from './api';
-import { StoreAccessForm } from './directory';
+import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
+import { errorText } from '../../core/http-error';
+import { Player, StandingsView, Store } from '../../core/models';
+import { savedStoreCode } from '../../core/store-code';
+import { fold } from '../../shared/normalize-text';
+import { Podium } from '../../shared/podium/podium';
+import { StoreAccessForm } from '../../shared/store-access/store-access-form';
 
 @Component({
-  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm],
+  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium],
   template: `
     <div class="wrap page">
       <a pButton variant="text" [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
@@ -50,19 +56,7 @@ import { StoreAccessForm } from './directory';
               }
             </div>
             @if (data.tournaments[selected()].players.length) {
-              <section class="podium" aria-labelledby="podium-title">
-                <h2 id="podium-title"><i class="pi pi-trophy" aria-hidden="true"></i> Podio del torneo</h2>
-                <ol class="podium-places">
-                  @for (player of podium(); track player.position) {
-                    <li class="podium-place" [attr.data-place]="player.position">
-                      <span class="rank">{{ player.position }}</span>
-                      <span class="medal">{{ medals[player.position - 1] }}</span>
-                      <strong>{{ player.name }}</strong>
-                      <span class="podium-points">{{ player.points }} pts</span>
-                    </li>
-                  }
-                </ol>
-              </section>
+              <pt-podium [players]="podium()" />
               <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
               <div class="table-wrap">
                 <p-table [value]="players()" [scrollable]="true" [stripedRows]="true" sortField="position" [sortOrder]="1"
@@ -115,30 +109,13 @@ import { StoreAccessForm } from './directory';
       th:nth-child(2) { width: 130px; }
       th:nth-child(3) { width: 76px; white-space: nowrap; }
     }
-    .podium { border: 1px solid var(--line); border-radius: 16px; padding: clamp(12px, 3vw, 24px); background: #f8faff; }
-    .podium h2 { text-align: center; margin-bottom: 16px; }
-    .podium h2 i { color: #805709; }
-    .podium-places { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: clamp(5px, 2vw, 16px); }
-    [data-place="1"] { --metal-ink: #694800; --metal-base: #ffdf7b; --metal-bg: #fff3ca; }
-    [data-place="2"] { --metal-ink: #34465f; --metal-base: #dce5f3; --metal-bg: #edf2fa; }
-    [data-place="3"] { --metal-ink: #732f14; --metal-base: #f2bb9b; --metal-bg: #fae7db; }
-    .podium-place { grid-row: 1; display: grid; justify-items: center; gap: 4px; align-content: start; text-align: center;
-      padding: clamp(7px, 2vw, 16px); min-width: 0; border-radius: 13px 13px 5px 5px; background: var(--metal-bg); color: var(--metal-ink); }
-    .podium-place[data-place="1"] { grid-column: 2; border-bottom: 36px solid var(--metal-base); }
-    .podium-place[data-place="2"] { grid-column: 1; margin-top: 13px; border-bottom: 23px solid var(--metal-base); }
-    .podium-place[data-place="3"] { grid-column: 3; margin-top: 23px; border-bottom: 13px solid var(--metal-base); }
-    .podium-place strong { font-size: clamp(.78rem, 2.3vw, 1.05rem); overflow-wrap: anywhere; }
-    .rank { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center;
-      font-weight: 800; font-size: .8rem; background: var(--metal-base); color: var(--metal-ink); }
-    .medal { font-weight: 800; font-size: .75rem; }
-    .podium-points { font-size: .78rem; }
   `
 })
 export class Standings {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly api = inject(Api);
+  private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
   private loadVersion = 0;
   private previewCode = '';
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
@@ -160,7 +137,6 @@ export class Standings {
       .filter((player) => fold(player.name).includes(query)) ?? [];
   });
   readonly podium = computed(() => this.view()?.tournaments[this.selected()]?.players.slice(0, 3) ?? []);
-  readonly medals = ['Oro', 'Plata', 'Bronce'];
   readonly columns: { key: keyof Player; label: string }[] = [
     { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
     { key: 'wins', label: 'Victorias' }, { key: 'ties', label: 'Empates' },
@@ -171,7 +147,7 @@ export class Standings {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       this.id.set(params.get('id') ?? params.get('slug') ?? '');
       const info = this.router.currentNavigation()?.extras.info;
-      this.previewCode = !this.support && this.api.currentUser() && info && typeof info === 'object'
+      this.previewCode = !this.support && this.auth.currentUser() && info && typeof info === 'object'
         && 'storeId' in info && info.storeId === this.id() && 'code' in info && typeof info.code === 'string'
         ? info.code : '';
       const prefetched = info && typeof info === 'object' && 'store' in info ? info as StandingsView : undefined;

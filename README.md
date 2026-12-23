@@ -1,6 +1,28 @@
 # PokeTabla
 
-Clasificaciones privadas para torneos Pokémon TCG de varias tiendas. Angular y Angular Material para la interfaz en español; Express sirve la API y la aplicación en un solo puerto.
+Clasificaciones privadas para torneos Pokémon TCG de varias tiendas. Angular y PrimeNG para la interfaz en español; Express sirve la API y la aplicación en un solo puerto.
+
+## Arquitectura
+
+```text
+backend/
+  src/
+    config/         Configuración del entorno y rutas de archivos
+    domain/         Validaciones, permisos, clasificaciones y datos iniciales
+    repositories/   Persistencia de estado: Supabase o archivo JSON
+    middlewares/    Autenticación, autorización, límites y errores HTTP
+    routes/         API pública, sesión, administración de tienda y superadministración
+    app.mjs         Composición de Express y servicio de Angular
+    server.mjs      Punto de entrada HTTP
+  tests/            Pruebas de la API y de los adaptadores
+frontend/src/app/
+  core/             Cliente de API, sesión, guards y modelos
+  shared/           Podio, formulario de acceso por código y utilidades
+  features/         Directorio, clasificación, login y paneles de administración
+  app.routes.ts     Rutas públicas y privadas con carga diferida
+```
+
+Las rutas de Express aplican las reglas del dominio y acceden al estado mediante el repositorio; no dependen del mecanismo de almacenamiento. Las vistas de Angular usan los servicios de `core/` y los componentes compartidos sin importar otras funcionalidades.
 
 ## Probar localmente
 
@@ -9,7 +31,7 @@ Se necesita Node.js 22.12+ (rama 22) o 24 y npm.
 ```sh
 npm ci
 npm run build
-DEMO_MODE=true DATA_FILE=backend/data/demo.json node backend/server.mjs
+DEMO_MODE=true DATA_FILE=backend/data/demo.json node backend/src/server.mjs
 ```
 
 Abre **http://localhost:3000**. En **Administración → Cuentas de prueba**, los botones rellenan el inicio de sesión del superadministrador o del administrador de PokeCenter Bogotá. Para probar la vista sin cuenta, selecciona una tienda en el directorio:
@@ -36,10 +58,12 @@ No habilites `DEMO_MODE`. Configura `JWT_SECRET` (secreto aleatorio de al menos 
 ### PostgreSQL con Supabase
 
 1. En el SQL Editor de tu proyecto de Supabase, ejecuta `supabase/schema.sql`. La tabla es de uso exclusivo del servidor y no admite acceso con la clave publicable.
-2. Configura `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (o la clave heredada `SUPABASE_SERVICE_ROLE_KEY`) como secretos del servidor. Para desarrollo local, copia `.env.example` a `.env` (ignorado por Git) y usa `node --env-file=.env backend/server.mjs`. No incluyas la clave de servidor en Angular. La aplicación conserva su autenticación actual y no necesita `SUPABASE_PUBLISHABLE_KEY` ni `SUPABASE_JWKS_URL`.
+2. Configura `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (o la clave heredada `SUPABASE_SERVICE_ROLE_KEY`) como secretos del servidor. Para desarrollo local, copia `.env.example` a `.env` (ignorado por Git) y usa `node --env-file=.env backend/src/server.mjs`. No incluyas la clave de servidor en Angular. La aplicación conserva su autenticación actual y no necesita `SUPABASE_PUBLISHABLE_KEY` ni `SUPABASE_JWKS_URL`.
 3. Si la tabla está vacía, el servidor crea la cuenta inicial y, solo con `DEMO_MODE=true`, las tiendas de prueba. Utiliza un proyecto aislado para las pruebas. Los datos JSON existentes no se migran al activar Supabase.
 
 Si no configuras ni la URL ni una clave de servidor, la aplicación sigue usando el archivo JSON. Una configuración parcial o un fallo de Supabase durante el inicio detiene el arranque en vez de escribir en otro almacén.
+
+Para verificar la integración en QA, confirma que el arranque indique `Almacén de PokeTabla: Supabase`. Inicia sesión con la cuenta de superadministración configurada para ese entorno, crea una tienda y su administrador y revisa `public.poketabla_state` en el editor de tablas. Los registros aparecen en `state.stores` y `state.users` de la fila con `id = 1`, no en tablas separadas ni en Supabase Auth.
 
 ## Verificación
 
