@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -195,4 +196,41 @@ test('Express sirve Angular en la raíz y en rutas directas sin ocultar errores 
     assert.match(await res.text(), /<pt-root><\/pt-root>/);
   }
   assert.equal((await request('/recurso-que-no-existe')).status, 404);
+});
+
+test('Revocar una cuenta durante una carga impide publicar resultados o cambios en el historial', async () => {
+  const account = { storeId, name: 'Cuenta revocada', email: 'revocada@example.test', password: 'ClaveTemporal!' };
+  const created = await request('/superadmin/users', 'POST', account, ownerToken);
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const token = await login(account.email, account.password, 'STORE_ADMIN');
+  const before = await (await request('/admin/stores/' + storeId, 'GET', undefined, ownerToken)).json();
+  const boundary = 'poketabla-upload-test';
+  const firstChunk = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  const observeUpload = (req) => {
+    if (req.headers['x-test-upload'] === boundary) req.once('data', firstChunk.resolve);
+  };
+  server.prependListener('request', observeUpload);
+  const upload = httpRequest(base + '/api' + importUrl, { method: 'POST', headers: {
+    Authorization: 'Bearer ' + token, 'Content-Type': 'multipart/form-data; boundary=' + boundary, 'X-Test-Upload': boundary
+  } }, result.resolve);
+  upload.on('error', (error) => { firstChunk.reject(error); result.reject(error); });
+  upload.setTimeout(5000, () => upload.destroy(new Error('La carga de prueba agotó el tiempo.')));
+  try {
+    upload.write('--' + boundary + '\r\nContent-Disposition: form-data; name="mode"\r\n\r\nreplace\r\n');
+    await Promise.race([firstChunk.promise, result.promise.then(() => assert.fail('La carga terminó antes de revocar la cuenta.'))]);
+    const revoked = await request('/superadmin/users/' + id, 'PATCH', { active: false }, ownerToken);
+    assert.equal(revoked.status, 200);
+    upload.end('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="resultados.csv"\r\n' +
+      'Content-Type: text/csv\r\n\r\nJugador,Puntos\r\nReemplazo,99\r\n--' + boundary + '--\r\n');
+    const response = await result.promise;
+    response.resume();
+    assert.equal(response.statusCode, 401);
+    const after = await (await request('/admin/stores/' + storeId, 'GET', undefined, ownerToken)).json();
+    assert.deepEqual(after, before);
+  } finally {
+    upload.destroy();
+    server.removeListener('request', observeUpload);
+  }
 });
