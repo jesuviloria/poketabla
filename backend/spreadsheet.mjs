@@ -36,12 +36,18 @@ export function readPlayers(buffer) {
   if (columns.name === -1 || columns.points === -1) {
     throw new Error('La primera fila debe incluir las columnas Jugador y Puntos.');
   }
+  const start = XLSX.utils.decode_range(sheet['!ref']).s;
   const players = [];
   for (const [index, row] of rows.entries()) {
     if (!row.some((value) => String(value).trim())) continue;
-    const value = (key) => String(row[columns[key]] ?? '').trim();
-    const player = { name: value('name'), popId: value('popId'), category: value('category') };
-    const rowNumber = index + 2;
+    const sheetRow = start.r + index + 1;
+    const value = (key, formatted = false) => {
+      const column = columns[key];
+      const cell = column < 0 ? undefined : sheet[XLSX.utils.encode_cell({ r: sheetRow, c: start.c + column })];
+      return String((formatted ? cell?.w : undefined) ?? cell?.v ?? '').trim();
+    };
+    const player = { name: value('name', true), popId: value('popId', true), category: value('category', true) };
+    const rowNumber = sheetRow + 1;
     if (!player.name || player.name.length > 120 || player.popId.length > 40 || player.category.length > 60) {
       throw new Error('Revisa el nombre, POP ID y categoría de la fila ' + rowNumber + '.');
     }

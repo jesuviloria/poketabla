@@ -278,6 +278,23 @@ test('Los errores de fórmula se rechazan con la celda y el error de Excel sin a
   assert.deepEqual(await importedPlayers(), before);
 });
 
+test('Excel conserva el formato de los campos de texto pero usa el valor real de las estadísticas', async () => {
+  const offset = [undefined, undefined];
+  const header = ['Jugador', 'POP ID', 'Categoría', 'Victorias', 'Puntos'];
+  const formatted = await fileImport('replace', [
+    [],
+    [...offset, ...header],
+    [...offset, { t: 'n', v: 3, z: '"Jugador "00' }, { t: 'n', v: 12345, z: '0000000' },
+      { t: 'n', v: 1, z: '"Div-"00' }, { t: 'n', v: 4, z: '0.00' }, { t: 'n', v: 12, z: 'm/d/yyyy' }]
+  ]);
+  assert.equal(formatted.status, 201);
+  assert.deepEqual(await importedPlayers(),
+    [{ name: 'Jugador 03', popId: '0012345', category: 'Div-01', wins: 4, ties: 0, losses: 0, points: 12, position: 1 }]);
+  assert.equal((await fileImport('accumulate', [header, ['Jugador 03', '0012345', '', 1, 3]], 'csv')).status, 201);
+  assert.deepEqual(await importedPlayers(),
+    [{ name: 'Jugador 03', popId: '0012345', category: 'Div-01', wins: 5, ties: 0, losses: 0, points: 15, position: 1 }]);
+});
+
 test('Los jugadores con y sin POP ID no se fusionan, aunque compartan nombre', async () => {
   const headers = ['Jugador', 'POP ID', 'Puntos'];
   for (const initial of [[['Ana', '', 1], ['Ana', '001', 2]], [['Ana', '001', 2], ['Ana', '', 1]]]) {
