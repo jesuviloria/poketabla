@@ -84,7 +84,7 @@ test('Resend entrega un enlace de recuperación sin revelar cuentas ni errores d
     .filter(({ action }) => action === 'auth.password_reset_email').length, 1);
 });
 
-test('Crear un administrador envía la bienvenida sin contraseña y no espera a Resend', { timeout: 10_000 }, async (t) => {
+test('Crear un administrador envía su contraseña temporal al correo y no espera a Resend', { timeout: 10_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'poketabla-welcome-test-'));
   const dbPath = join(dir, 'state.json');
   const appUrl = 'https://poketabla.example.test';
@@ -119,25 +119,32 @@ test('Crear un administrador envía la bienvenida sin contraseña y no espera a 
   });
   t.mock.method(console, 'error', (message) => failed.resolve(message));
 
-  const account = { name: 'Ana & Co.', email: 'ana@example.test', password: 'Temporal de prueba', storeId: 'pokecenter' };
+  const account = { name: 'Ana & Co.', email: 'ana@example.test', password: '<Temporal & "prueba">', storeId: 'pokecenter' };
   const created = await request('/superadmin/users', account, token);
   assert.equal(created.status, 201);
   const user = await created.json();
   assert.equal(user.mustChangePassword, true);
   assert.equal(user.email, account.email);
+  assert.ok(!JSON.stringify(user).includes(account.password));
   const { body } = await sent.promise;
   const mail = JSON.parse(body);
   assert.deepEqual(mail.to, [account.email]);
   assert.equal(mail.subject, 'Te damos la bienvenida a PokeTabla');
   assert.equal(mail.html, welcomeEmailTemplate({
-    name: account.name, storeName: 'PokeCenter Bogotá', email: account.email, loginUrl: appUrl + '/login'
+    name: account.name, storeName: 'PokeCenter Bogotá', email: account.email,
+    temporaryPassword: account.password, loginUrl: appUrl + '/login'
   }));
   assert.ok(mail.text.includes(appUrl + '/login'));
-  assert.ok(!body.includes(account.password));
+  assert.ok(mail.text.includes('Contraseña temporal: ' + account.password));
+  assert.ok(mail.html.includes('&lt;Temporal &amp; &quot;prueba&quot;&gt;'));
+  assert.ok(!mail.html.includes(account.password));
+  assert.match(mail.html, /te pedirá cambiarla al iniciar sesión por primera vez/);
 
   providerResponse.resolve(new Response('Error privado del proveedor', { status: 503 }));
   assert.equal(await failed.promise, 'No se pudo enviar el correo de bienvenida.');
-  const { users } = JSON.parse(await readFile(dbPath, 'utf8'));
+  const state = await readFile(dbPath, 'utf8');
+  assert.ok(!state.includes(JSON.stringify(account.password)));
+  const { users } = JSON.parse(state);
   assert.ok(users.some(({ id }) => id === user.id));
 
   const store = await request('/superadmin/stores', { name: 'Tienda inactiva', city: 'Pereira', active: false }, token);

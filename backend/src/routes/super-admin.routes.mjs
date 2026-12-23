@@ -74,7 +74,7 @@ export function superAdminRoutes(db, auth, sendWelcomeEmail) {
     });
     res.status(201).json(user);
     if (sendWelcomeEmail && storeActive) {
-      void sendWelcomeEmail({ email, name, storeName }).catch(() => {
+      void sendWelcomeEmail({ email, name, storeName, temporaryPassword: password }).catch(() => {
         console.error('No se pudo enviar el correo de bienvenida.');
       });
     }

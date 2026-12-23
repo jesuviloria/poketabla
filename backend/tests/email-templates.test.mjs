@@ -5,6 +5,7 @@ import { passwordResetEmailTemplate, welcomeEmailTemplate } from '../src/service
 test('La bienvenida muestra los datos de acceso y escapa el contenido y el enlace', () => {
   const html = welcomeEmailTemplate({
     name: 'Ana <Rojas>', storeName: 'Pika & Co.', email: "ana'o@example.test",
+    temporaryPassword: '<Temporal & "prueba">',
     loginUrl: 'https://poketabla.example.test/login?next="/admin"&origen=correo'
   });
   assert.match(html, /Hola, Ana &lt;Rojas&gt;/);
@@ -13,7 +14,8 @@ test('La bienvenida muestra los datos de acceso y escapa el contenido y el enlac
   assert.match(html, /ana&#39;o@example\.test/);
   assert.ok(html.includes('href="https://poketabla.example.test/login?next=&quot;/admin&quot;&amp;origen=correo"'));
   assert.match(html, /Iniciar sesión/);
-  assert.match(html, /contraseña temporal por separado/);
+  assert.match(html, /Contraseña temporal:<\/strong> <code[^>]+>&lt;Temporal &amp; &quot;prueba&quot;&gt;<\/code>/);
+  assert.match(html, /te pedirá cambiarla al iniciar sesión por primera vez/);
   assert.match(html, /¿Olvidaste tu contraseña\?/);
 });
 

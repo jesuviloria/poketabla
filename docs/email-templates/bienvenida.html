@@ -17,14 +17,17 @@
           <h1 style="margin:0 0 16px;font-size:25px;line-height:1.25;">Te damos la bienvenida a PokeTabla</h1>
           <p style="margin:0 0 16px;">Hola, {{{NAME}}}.</p>
           <p style="margin:0 0 16px;">Tu cuenta ya está lista para administrar <strong>{{{STORE_NAME}}}</strong>.</p>
-          <p style="margin:0 0 16px;word-break:break-word;">Tu correo de inicio de sesión es <strong>{{{USER_EMAIL}}}</strong>.</p>
-          <p style="margin:0 0 20px;">La persona que creó tu cuenta te compartirá la contraseña temporal por separado. Tendrás que cambiarla al iniciar sesión por primera vez.</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td bgcolor="#f1f5f9" style="padding:12px 16px;word-break:break-word;"><strong>Correo electrónico:</strong> {{{USER_EMAIL}}}</td></tr>
+            <tr><td bgcolor="#f1f5f9" style="padding:0 16px 12px;word-break:break-word;"><strong>Contraseña temporal:</strong> <code style="white-space:pre-wrap;">{{{TEMP_PASSWORD}}}</code></td></tr>
+          </table>
+          <p style="margin:16px 0 20px;">Esta contraseña es temporal. PokeTabla te pedirá cambiarla al iniciar sesión por primera vez.</p>
           <table role="presentation" cellspacing="0" cellpadding="0" border="0">
             <tr><td bgcolor="#f4c430" style="border-radius:6px;mso-padding-alt:12px 18px;">
               <a href="{{{LOGIN_URL}}}" style="display:inline-block;padding:12px 18px;color:#0b1834;font-size:16px;font-weight:bold;text-decoration:none;mso-padding-alt:0;">Iniciar sesión</a>
             </td></tr>
           </table>
-          <p style="margin:20px 0 0;color:#475569;">Si no tienes la contraseña temporal, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.</p>
+          <p style="margin:20px 0 0;color:#475569;">Si necesitas recuperar el acceso, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.</p>
         </td></tr>
         <tr><td align="center" style="padding:16px 12px;color:#475569;font-size:13px;line-height:1.5;">PokeTabla · Administración de torneos</td></tr>
       </table>

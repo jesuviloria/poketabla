@@ -34,16 +34,19 @@ ${after}
 </body>
 </html>`;
 
-export function welcomeEmailTemplate({ name, storeName, email, loginUrl }) {
+export function welcomeEmailTemplate({ name, storeName, email, temporaryPassword, loginUrl }) {
   return layout({
     title: 'Te damos la bienvenida a PokeTabla',
     url: escapeHtml(loginUrl),
     label: 'Iniciar sesión',
     content: `<p style="margin:0 0 16px;">Hola, ${escapeHtml(name)}.</p>
           <p style="margin:0 0 16px;">Tu cuenta ya está lista para administrar <strong>${escapeHtml(storeName)}</strong>.</p>
-          <p style="margin:0 0 16px;word-break:break-word;">Tu correo de inicio de sesión es <strong>${escapeHtml(email)}</strong>.</p>
-          <p style="margin:0 0 20px;">La persona que creó tu cuenta te compartirá la contraseña temporal por separado. Tendrás que cambiarla al iniciar sesión por primera vez.</p>`,
-    after: `<p style="margin:20px 0 0;color:#475569;">Si no tienes la contraseña temporal, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.</p>`
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td bgcolor="#f1f5f9" style="padding:12px 16px;word-break:break-word;"><strong>Correo electrónico:</strong> ${escapeHtml(email)}</td></tr>
+            <tr><td bgcolor="#f1f5f9" style="padding:0 16px 12px;word-break:break-word;"><strong>Contraseña temporal:</strong> <code style="white-space:pre-wrap;">${escapeHtml(temporaryPassword)}</code></td></tr>
+          </table>
+          <p style="margin:16px 0 20px;">Esta contraseña es temporal. PokeTabla te pedirá cambiarla al iniciar sesión por primera vez.</p>`,
+    after: `<p style="margin:20px 0 0;color:#475569;">Si necesitas recuperar el acceso, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.</p>`
   });
 }
 

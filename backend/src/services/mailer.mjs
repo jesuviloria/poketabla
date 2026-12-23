@@ -30,13 +30,15 @@ export function createMailer({ resendApiKey, mailFrom, appUrl }) {
         + 'Este enlace vence en 30 minutos y solo se puede usar una vez.\nSi no solicitaste este cambio, ignora este correo.';
       return send(email, 'Restablece tu contraseña de PokeTabla', text, passwordResetEmailTemplate({ name, resetUrl }));
     },
-    sendWelcomeEmail({ email, name, storeName }) {
+    sendWelcomeEmail({ email, name, storeName, temporaryPassword }) {
       const loginUrl = new URL('/login', base).href;
       const text = `Hola, ${name}. Te damos la bienvenida a PokeTabla. Ya puedes administrar ${storeName}.\n\n`
-        + `Inicia sesión con ${email}: ${loginUrl}\n\n`
-        + 'La persona que creó tu cuenta te compartirá la contraseña temporal por separado. Tendrás que cambiarla al iniciar sesión por primera vez. '
-        + 'Si no la tienes, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.';
-      return send(email, 'Te damos la bienvenida a PokeTabla', text, welcomeEmailTemplate({ email, name, storeName, loginUrl }));
+        + `Correo electrónico: ${email}\nContraseña temporal: ${temporaryPassword}\n\n`
+        + 'Esta contraseña es temporal. PokeTabla te pedirá cambiarla al iniciar sesión por primera vez.\n\n'
+        + `Inicia sesión: ${loginUrl}\n\n`
+        + 'Si necesitas recuperar el acceso, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.';
+      return send(email, 'Te damos la bienvenida a PokeTabla', text,
+        welcomeEmailTemplate({ email, name, storeName, temporaryPassword, loginUrl }));
     }
   };
 }
