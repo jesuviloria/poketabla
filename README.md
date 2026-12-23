@@ -1,8 +1,12 @@
 # PokeTabla
 
-Clasificaciones privadas para torneos Pokémon TCG de varias tiendas. Angular y PrimeNG para la interfaz en español; Express sirve la API y la aplicación en un solo puerto.
+**PokeTabla es y seguirá siendo una aplicación de código abierto (open source), sin ánimo de lucro, creada para las comunidades y tiendas de Pokémon TCG.**
+
+Ofrece clasificaciones privadas para torneos de varias tiendas, con una interfaz en español hecha en Angular y PrimeNG y una API en Express.
 
 ## Arquitectura
+
+El frontend está en [`frontend/`](frontend/) y el backend en [`backend/`](backend/), ambos dentro del mismo repositorio. En local, Express puede servir los dos en un solo puerto; en producción se pueden desplegar por separado sin mover el código a otro repositorio.
 
 ```text
 backend/
@@ -75,11 +79,20 @@ Cada tienda, cuenta, torneo, resultado e importación aparece en su propia fila 
 
 Para verificar la integración en QA, confirma que el arranque indique `Almacén de PokeTabla: Supabase`. Inicia sesión con la cuenta de superadministración de QA, crea una tienda y su administrador desde la web y revisa las nuevas filas en `stores` y `users` en el editor de Supabase. Usa la aplicación para modificar registros: las ediciones directas en el editor no pasan por el control de concurrencia del servidor.
 
+### Despliegue en producción (Cloudflare Pages + Render)
+
+Cloudflare Pages sirve Angular y una Pages Function reenvía `/api/*` a Express en Render. El navegador usa el mismo dominio para la web, las peticiones a la API y las cookies de sesión. Supabase guarda los datos por separado.
+
+1. **Supabase:** ejecuta [`supabase/schema.sql`](supabase/schema.sql) en el proyecto de producción antes de arrancar el backend.
+2. **Render:** importa el repositorio como **Blueprint** desde la raíz para crear `poketabla-api`. Configura `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, un `JWT_SECRET` nuevo (mínimo 32 bytes), `OWNER_EMAIL` y `OWNER_PASSWORD` para la primera inicialización. Configura `APP_URL` con el origen público HTTPS de Cloudflare Pages (por ejemplo, `https://<tu-sitio>.pages.dev`, no el dominio de Render). `CSC_API_KEY`, `RESEND_API_KEY` y `MAIL_FROM` son opcionales. No actives `DEMO_MODE` ni copies estos secretos a Cloudflare Pages.
+3. **Cloudflare Pages:** desde **Workers & Pages**, crea un proyecto **Pages** conectado al repositorio. Usa la raíz del repositorio, no `frontend/`, para que Pages detecte `functions/`. Selecciona Node.js 24 con `NODE_VERSION=24.22.3`, usa `npm run build` como comando de compilación y `frontend/dist/poketabla/browser` como directorio de salida. Añade la variable de producción `API_ORIGIN=https://<tu-backend>.onrender.com` (sin `/api` al final).
+4. **Comprueba:** abre `/api/health` en la URL pública de Pages y verifica que responda `{"ok":true}`. Abre `/login` directamente, inicia sesión y vuelve a cargar el panel para comprobar la cookie y las rutas. Si cambias a un dominio personalizado, actualiza `APP_URL` en Render. Usa un backend y una base separados para las vistas previas que necesiten acceder a la API.
+
 ### Seguridad operativa
 
 Antes de actualizar a la versión con auditoría, vuelve a ejecutar `supabase/schema.sql`. La sesión administrativa usa una cookie HttpOnly que se marca Secure bajo HTTPS. Usa el mismo origen para el frontend y la API, y asegúrate de que el proxy reemplace el encabezado `X-Forwarded-Proto` por el protocolo real. Los clientes HTTP deben conservar la cookie que devuelve `POST /api/login`; el token ya no se incluye en el JSON.
 
-Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Referer`) corresponda al host público. Los clientes que usan la cookie deben enviar uno de esos encabezados. Si hay un proxy, debe reemplazar `X-Forwarded-Host` con el host público o eliminar el encabezado si preserva `Host`.
+Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Referer`) coincida con el host de la solicitud o con el origen configurado en `APP_URL`. Los clientes que usan la cookie deben enviar uno de esos encabezados. Si hay un proxy, debe sobrescribir `X-Forwarded-Host` con un host de confianza o eliminarlo si conserva `Host`.
 
 `GET /api/superadmin/audit-logs` devuelve los últimos 100 eventos al superadministrador. El registro incluye el correo y la IP de quien realiza la acción, por lo que debe mantenerse privado y sujeto a la política de retención del despliegue. No se guardan contraseñas ni tokens en ese registro. Revoca las claves que se hayan compartido y reemplázalas mediante los secretos del entorno, no en el repositorio ni en el chat.
 
@@ -102,3 +115,7 @@ npm test
 ```
 
 Las pruebas levantan Express con su propia base temporal y comprueban el aislamiento entre tiendas, los dos roles, las importaciones, la plantilla, la persistencia y las rutas de Angular. Las pruebas del adaptador de Supabase simulan su API de datos y no necesitan credenciales.
+
+## Licencia
+
+PokeTabla es y seguirá siendo un proyecto de código abierto, sin ánimo de lucro, creado para las comunidades y tiendas de Pokémon TCG. Su código se publica bajo la [licencia MIT](LICENSE). El compromiso del proyecto con la comunidad no añade restricciones a la licencia.

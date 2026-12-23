@@ -12,7 +12,8 @@ import { mergePlayers } from '../src/domain/spreadsheet.mjs';
 import { createLocationService } from '../src/services/csc.mjs';
 
 let dir, server, base, dbPath;
-const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '', resendApiKey: '' };
+const appUrl = 'https://poketabla.example.test';
+const options = { demo: true, supabaseUrl: '', supabaseKey: '', cscApiKey: '', resendApiKey: '', appUrl };
 const storeId = 'pokecenter';
 const tourId = storeId + '-1';
 const storeUrl = '/stores/' + storeId + '/standings';
@@ -187,6 +188,12 @@ test('La cookie HttpOnly restaura la sesión, tiene prioridad y se elimina al sa
   assert.match(secure.headers.get('set-cookie'), /; Secure;/);
 });
 
+test('El endpoint de salud responde sin sesión', async () => {
+  const response = await request('/health');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+});
+
 test('La protección CSRF comprueba el origen y el referente en las mutaciones de la API', async () => {
   const token = await login('superadmin@poketabla.com', 'Admin123!', 'SUPER_ADMIN');
   const Cookie = 'poketabla_session=' + token;
@@ -195,12 +202,18 @@ test('La protección CSRF comprueba el origen y el referente en las mutaciones d
   assert.equal((await check({ Cookie, Referer: base + '/superadmin' })).status, 204);
   assert.equal((await check({ Cookie, Origin: 'https://app.example.test', 'X-Forwarded-Host': 'app.example.test, internal.test' })).status, 204);
   assert.equal((await check({ Authorization: 'Bearer ' + token })).status, 204);
+  const proxied = { Cookie, 'X-Forwarded-Host': 'poketabla-api.onrender.com', 'Sec-Fetch-Site': 'same-origin' };
+  assert.equal((await check({ ...proxied, Origin: appUrl })).status, 204);
+  assert.equal((await check({ ...proxied, Referer: appUrl + '/superadmin' })).status, 204);
   for (const headers of [
     { Cookie, Origin: 'https://otro.example.test', Referer: base },
     { Cookie, Referer: 'https://otro.example.test/panel' },
     { Cookie, Origin: 'null', Referer: base },
     { Cookie },
-    { Origin: 'https://otro.example.test' }
+    { Origin: 'https://otro.example.test' },
+    { ...proxied, Origin: appUrl.replace('https:', 'http:') },
+    { ...proxied, Origin: 'https://otro.example.test', Referer: appUrl },
+    { ...proxied, Origin: appUrl, 'Sec-Fetch-Site': 'cross-site' }
   ]) {
     const rejected = await check(headers);
     assert.equal(rejected.status, 403);

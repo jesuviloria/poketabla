@@ -6,6 +6,7 @@ import { limit } from '../middlewares/request-limits.mjs';
 
 export function publicRoutes(db, demo) {
   const router = Router();
+  router.get('/health', (_req, res) => res.json({ ok: true }));
   router.get('/config', (_req, res) => res.json({ demo }));
   router.get('/stores', async (_req, res) => {
     const data = await db.read();

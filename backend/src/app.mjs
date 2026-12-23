@@ -25,7 +25,7 @@ export async function createApp(options) {
   app.locals.storageEngine = db.name;
   if (trustProxy > 0) app.set('trust proxy', trustProxy);
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
-  app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, protectCsrf);
+  app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, protectCsrf(config.appUrl));
   app.use(express.json({ limit: '32kb' }));
 
   const auth = authenticate(db, secret);
