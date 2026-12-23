@@ -1,36 +1,41 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
 import { Router, RouterLink } from '@angular/router';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { InputTextModule } from 'primeng/inputtext';
+import { PasswordModule } from 'primeng/password';
 import { adminHome, Api, errorText } from './api';
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, RouterLink],
+  imports: [FormsModule, ButtonModule, CardModule, InputTextModule, PasswordModule, RouterLink],
   template: `
     <div class="wrap page login">
       <div><p class="eyebrow">Acceso privado</p><h1 class="page-title">Iniciar sesión</h1><p class="subtitle">Accede a tu panel de administración.</p></div>
-      <form class="panel stack" #form="ngForm" (ngSubmit)="submit()">
-        <mat-form-field appearance="outline">
-          <mat-label>Correo electrónico</mat-label>
-          <input matInput type="email" email name="email" [(ngModel)]="email" required autocomplete="username" />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Contraseña</mat-label>
-          <input matInput type="password" name="password" [(ngModel)]="password" required autocomplete="current-password" />
-        </mat-form-field>
-        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-        <button mat-flat-button [disabled]="!form.valid || busy()">{{ busy() ? 'Ingresando…' : 'Entrar al panel' }}</button>
-      </form>
+      <p-card>
+        <form class="stack" #form="ngForm" (ngSubmit)="submit()">
+          <div class="field">
+            <label for="login-email">Correo electrónico</label>
+            <input pInputText id="login-email" type="email" email name="email" [(ngModel)]="email" required autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <p-password inputId="login-password" name="password" [(ngModel)]="password" required
+              [feedback]="false" [fluid]="true" autocomplete="current-password" />
+          </div>
+          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          <p-button type="submit" [label]="busy() ? 'Ingresando…' : 'Entrar al panel'" icon="pi pi-sign-in"
+            [loading]="busy()" [disabled]="!form.valid" [fluid]="true" />
+        </form>
+      </p-card>
       @if (demo()) {
-        <aside class="panel stack">
+        <p-card><aside class="stack">
           <div><h2>Cuentas de prueba</h2><p class="subtitle">Rellena el formulario para probar cualquiera de los dos roles.</p></div>
-          <div class="row"><button mat-stroked-button (click)="fill(true)">Superadministrador</button>
-          <button mat-stroked-button (click)="fill(false)">Administrador de tienda</button></div>
-        </aside>
+          <div class="row"><p-button label="Superadministrador" [outlined]="true" (onClick)="fill(true)" />
+          <p-button label="Administrador de tienda" [outlined]="true" (onClick)="fill(false)" /></div>
+        </aside></p-card>
       }
-      <a mat-button routerLink="/">← Volver a tiendas</a>
+      <a pButton variant="text" routerLink="/">← Volver a tiendas</a>
     </div>
   `,
   styles: `.login { max-width: 480px; }`

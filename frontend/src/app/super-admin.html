@@ -1,0 +1,142 @@
+<div class="wrap page">
+  <div><p class="eyebrow">Superadministración</p><h1 class="page-title">Panel general</h1>
+    <p class="subtitle">Gestiona tiendas, cuentas de administración y solicitudes de soporte.</p></div>
+  @if (error() && !storeOpen() && !userOpen() && !resetUser()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (dashboard(); as data) {
+    <div class="stats">
+      <p-card><span>Tiendas</span><strong>{{ data.stats.stores }}</strong></p-card>
+      <p-card><span>Torneos activos</span><strong>{{ data.stats.tournaments }}</strong></p-card>
+      <p-card><span>Jugadores</span><strong>{{ data.stats.players }}</strong></p-card>
+      <p-card><span>Cargas totales</span><strong>{{ data.stats.uploads }}</strong></p-card>
+    </div>
+    <section class="panel stack">
+      <div class="row between">
+        <h2>Tiendas</h2>
+        <p-button label="Crear tienda" icon="pi pi-plus" (onClick)="editStore()" [disabled]="busy()" />
+      </div>
+      @if (data.stores.length) {
+        <p-table [value]="data.stores" [scrollable]="true" [stripedRows]="true" [tableStyle]="{ 'min-width': '52rem' }">
+          <ng-template #header>
+            <tr><th scope="col">Tienda</th><th scope="col">Estado</th><th scope="col">Código de acceso</th><th scope="col">Acciones</th></tr>
+          </ng-template>
+          <ng-template #body let-entry>
+            <tr>
+              <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ entry.city }}</p></td>
+              <td><p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activa' : 'Inactiva'" /></td>
+              <td><code>{{ entry.code }}</code></td>
+              <td><div class="row">
+                <p-button label="Editar" variant="text" size="small" (onClick)="editStore(entry)" [disabled]="busy()" />
+                <p-button label="Regenerar código" variant="text" size="small" (onClick)="regenerate(entry)" [disabled]="busy()" />
+                <a pButton variant="text" size="small" [routerLink]="['/admin', entry.id]">Administrar</a>
+                <a pButton outlined size="small" [routerLink]="['/superadmin/tienda', entry.id]">Ver tablas (Soporte)</a>
+              </div></td>
+            </tr>
+          </ng-template>
+        </p-table>
+      } @else { <p class="empty">No hay tiendas registradas. Crea la primera para empezar.</p> }
+    </section>
+    <section class="panel stack">
+      <div class="row between">
+        <h2>Administradores de tienda</h2>
+        @if (data.stores.length) { <p-button label="Crear administrador" icon="pi pi-user-plus" (onClick)="openUser()" [disabled]="busy()" /> }
+      </div>
+      @if (!data.stores.length) { <p class="empty">Crea una tienda para asignarle un administrador.</p> }
+      @if (data.users.length) {
+        <p-table [value]="data.users" [scrollable]="true" [stripedRows]="true" [tableStyle]="{ 'min-width': '48rem' }">
+          <ng-template #header>
+            <tr><th scope="col">Administrador</th><th scope="col">Tienda</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
+          </ng-template>
+          <ng-template #body let-entry>
+            <tr>
+              <td><strong class="break-word">{{ entry.name }}</strong><p class="cell-meta">{{ entry.email }}</p></td>
+              <td class="break-word">{{ storeName(entry.storeId) }}</td>
+              <td><p-tag [severity]="entry.active ? 'success' : 'secondary'" [value]="entry.active ? 'Activo' : 'Inactivo'" /></td>
+              <td><div class="row">
+                <p-button [label]="entry.active ? 'Desactivar' : 'Activar'" variant="text" size="small" (onClick)="toggle(entry)" [disabled]="busy()" />
+                <p-button label="Restablecer contraseña" variant="text" size="small" (onClick)="startReset(entry)" [disabled]="busy()" />
+                <p-button label="Eliminar" severity="danger" variant="text" size="small" (onClick)="remove(entry)" [disabled]="busy()" />
+              </div></td>
+            </tr>
+          </ng-template>
+        </p-table>
+      } @else { <p class="empty">Todavía no hay administradores de tienda.</p> }
+    </section>
+
+    <p-dialog [header]="store.id ? 'Editar tienda' : 'Crear tienda'" [modal]="true" [style]="dialogStyle"
+      [visible]="storeOpen()" (visibleChange)="!$event && storeOpen.set(false)" [closable]="!busy()" [closeOnEscape]="!busy()"
+      [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
+      @if (storeOpen()) {
+        <form class="stack" #storeForm="ngForm" (ngSubmit)="saveStore()">
+          <div class="field">
+            <label for="store-name">Nombre de la tienda</label>
+            <input pInputText id="store-name" name="storeName" [(ngModel)]="store.name" maxlength="120" required />
+          </div>
+          <div class="field">
+            <label for="store-city">Ciudad</label>
+            <input pInputText id="store-city" name="city" [(ngModel)]="store.city" maxlength="120" required />
+          </div>
+          <div class="row">
+            <p-toggleswitch inputId="store-active" name="storeActive" [(ngModel)]="store.active" />
+            <label for="store-active">Tienda activa</label>
+          </div>
+          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          <div class="row actions">
+            <p-button [label]="store.id ? 'Cancelar edición' : 'Cancelar'" variant="text" [disabled]="busy()" (onClick)="storeOpen.set(false)" />
+            <p-button type="submit" [label]="store.id ? 'Guardar tienda' : 'Crear tienda'" [loading]="busy()" [disabled]="!storeForm.valid" />
+          </div>
+        </form>
+      }
+    </p-dialog>
+    <p-dialog header="Crear administrador" [modal]="true" [style]="dialogStyle"
+      [visible]="userOpen()" (visibleChange)="!$event && userOpen.set(false)" [closable]="!busy()" [closeOnEscape]="!busy()"
+      [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
+      @if (userOpen()) {
+        <form class="stack" #userForm="ngForm" (ngSubmit)="addUser()">
+          <div class="field">
+            <label for="admin-name">Nombre</label>
+            <input pInputText id="admin-name" name="userName" [(ngModel)]="user.name" maxlength="120" required />
+          </div>
+          <div class="field">
+            <label for="admin-email">Correo electrónico</label>
+            <input pInputText id="admin-email" name="email" [(ngModel)]="user.email" type="email" email maxlength="254" required />
+          </div>
+          <div class="field">
+            <label for="admin-store">Tienda</label>
+            <p-select inputId="admin-store" name="storeId" [(ngModel)]="user.storeId" [options]="data.stores" optionLabel="name"
+              optionValue="id" placeholder="Selecciona una tienda" appendTo="body" required />
+          </div>
+          <div class="field">
+            <label for="admin-password">Contraseña inicial</label>
+            <p-password inputId="admin-password" name="password" [(ngModel)]="user.password" [minlength]="8" [maxlength]="72"
+              autocomplete="new-password" [feedback]="false" [fluid]="true" required />
+            <small>Mínimo 8 caracteres</small>
+          </div>
+          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          <div class="row actions">
+            <p-button label="Cancelar" variant="text" [disabled]="busy()" (onClick)="userOpen.set(false)" />
+            <p-button type="submit" label="Crear administrador" [loading]="busy()" [disabled]="!userForm.valid" />
+          </div>
+        </form>
+      }
+    </p-dialog>
+    <p-dialog header="Restablecer contraseña" [modal]="true" [style]="dialogStyle"
+      [visible]="!!resetUser()" (visibleChange)="!$event && startReset()" [closable]="!busy()" [closeOnEscape]="!busy()"
+      [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
+      @if (resetUser(); as entry) {
+        <form class="stack" #resetForm="ngForm" (ngSubmit)="reset(entry)">
+          <p>{{ entry.email }}</p>
+          <div class="field">
+            <label for="reset-password">Nueva contraseña</label>
+            <p-password inputId="reset-password" name="newPassword" [(ngModel)]="newPassword" [minlength]="8" [maxlength]="72"
+              autocomplete="new-password" [feedback]="false" [fluid]="true" required />
+          </div>
+          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+          <div class="row actions">
+            <p-button label="Cancelar" variant="text" [disabled]="busy()" (onClick)="startReset()" />
+            <p-button type="submit" label="Guardar contraseña" [loading]="busy()" [disabled]="!resetForm.valid" />
+          </div>
+        </form>
+      }
+    </p-dialog>
+  } @else if (!error()) { <p role="status">Cargando el panel general…</p> }
+</div>
