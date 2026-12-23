@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -118,7 +119,7 @@ export class StoreAccessForm {
                 <p-tag severity="secondary" [value]="store.tournamentCount + (store.tournamentCount === 1 ? ' torneo' : ' torneos')" />
               </div>
               <div><h2>{{ store.name }}</h2><p class="subtitle city">{{ store.city }}</p></div>
-              <p-button [label]="hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código'" icon="pi pi-arrow-right" iconPos="right" [outlined]="true" (onClick)="open(store)" />
+              <p-button [label]="hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código'" icon="pi pi-arrow-right" iconPos="right" [outlined]="true" (onClick)="open(store, $event)" />
             </article></p-card>
           } @empty { <p class="empty" role="status">{{ entries.length
               ? 'No encontramos tiendas. Prueba con otro nombre o ciudad.'
@@ -127,7 +128,7 @@ export class StoreAccessForm {
       } @else { <p role="status">Cargando tiendas…</p> }
     </section>
     <p-dialog header="Ingresa el código" [modal]="true" [style]="{ width: 'min(92vw, 480px)' }"
-      [visible]="!!dialogStore()" (visibleChange)="!$event && dialogStore.set(null)"
+      [visible]="!!dialogStore()" (visibleChange)="!$event && dialogStore.set(null)" (onHide)="restoreDialogFocus()"
       [draggable]="false" [resizable]="false" closeAriaLabel="Cerrar">
       @if (dialogStore(); as store) {
         <div class="stack">
@@ -170,7 +171,9 @@ export class StoreAccessForm {
 export class Directory {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly document = inject(DOCUMENT);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('storeSearch');
+  private dialogTrigger: HTMLElement | null = null;
   readonly stores = signal<Store[] | null>(null);
   readonly error = signal('');
   readonly search = signal('');
@@ -194,12 +197,19 @@ export class Directory {
     this.searchInput()?.nativeElement.focus();
   }
 
-  open(store: Store) {
+  open(store: Store, event: MouseEvent) {
     if (savedStoreCode(store.id)) {
       void this.router.navigate(['/tienda', store.id]);
       return;
     }
+    this.dialogTrigger = (event.currentTarget ?? this.document.activeElement) as HTMLElement | null;
     this.dialogStore.set(store);
+  }
+
+  restoreDialogFocus() {
+    const trigger = this.dialogTrigger;
+    this.dialogTrigger = null;
+    if (trigger?.isConnected) trigger.focus();
   }
 
   openStandings(view: StandingsView) {
