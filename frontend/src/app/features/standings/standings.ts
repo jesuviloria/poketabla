@@ -16,6 +16,7 @@ import { savedStoreCode } from '../../core/store-code';
 import { fold } from '../../shared/normalize-text';
 import { Podium } from '../../shared/podium/podium';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
+import { locationLabel } from '../../shared/store-location';
 
 @Component({
   imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium],
@@ -37,8 +38,11 @@ import { StoreAccessForm } from '../../shared/store-access/store-access-form';
           <a pButton variant="text" routerLink="/">Volver al directorio</a>
         </section>
       } @else if (view(); as data) {
-        <div><p class="eyebrow">{{ support ? 'Soporte · ' : 'Clasificación · ' }}{{ data.store.city }}</p>
-          <h1 class="page-title">{{ data.store.name }}</h1><p class="subtitle">Resultados y posiciones por torneo.</p></div>
+        <div><p class="eyebrow break-word">{{ support ? 'Soporte · ' : 'Clasificación · ' }}{{ locationLabel(data.store) }}</p>
+          <h1 class="page-title">{{ data.store.name }}</h1>
+          @if (data.store.place) { <p class="subtitle break-word">{{ data.store.place }}</p> }
+          <p class="subtitle">Resultados y posiciones por torneo.</p>
+        </div>
         @if (data.tournaments.length) {
           <section class="panel stack" aria-label="Clasificación">
             <div class="form-grid">
@@ -128,6 +132,7 @@ export class Standings {
   readonly storeName = signal('');
   readonly selected = signal(0);
   readonly search = signal('');
+  readonly locationLabel = locationLabel;
   readonly tournamentOptions = computed(() => this.view()?.tournaments.map((tournament, index) => ({
     label: tournament.name + (tournament.active ? '' : ' (inactivo)'), index
   })) ?? []);

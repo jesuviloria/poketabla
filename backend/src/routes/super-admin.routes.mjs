@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { newCode } from '../domain/access-code.mjs';
 import { activeUser, requireOwner } from '../domain/permissions.mjs';
 import { userInfo, viewStore } from '../domain/state-views.mjs';
+import { storeLocationChanges } from '../domain/store-location.mjs';
 import { fail, hashPassword, required } from '../domain/validation.mjs';
 import { owner, storeScope } from '../middlewares/auth.middleware.mjs';
 
@@ -23,20 +24,34 @@ export function superAdminRoutes(db, auth) {
       players: players.size, uploads: uploads.length
     } });
   });
-  router.put('/stores', async (req, res) => {
-    const { id, active } = req.body ?? {};
-    const name = required(req.body?.name, 'Nombre de la tienda');
-    const city = required(req.body?.city, 'Ciudad');
+  const saveStore = (getId) => async (req, res) => {
+    const id = getId(req);
+    const body = req.body ?? {};
+    const { active } = body;
+    const name = required(body.name, 'Nombre de la tienda');
+    const location = storeLocationChanges(body);
     if (typeof active !== 'boolean') throw fail(400, 'Selecciona el estado de la tienda.');
     const store = await updateAsOwner(req, (draft) => {
       const item = id ? draft.stores.find((s) => s.id === id) : { id: randomUUID(), code: newCode() };
       if (!item) throw fail(404, 'No se encontró la tienda.');
-      Object.assign(item, { name, city, active });
+      const updated = { ...item, ...location };
+      if (Boolean(updated.country) !== Boolean(updated.countryCode) ||
+          Boolean(updated.state) !== Boolean(updated.stateCode) || (updated.stateCode && !updated.countryCode)) {
+        throw fail(400, 'Selecciona un país y un estado o departamento válidos.');
+      }
+      Object.assign(item, { name, active });
+      for (const [key, value] of Object.entries(location)) {
+        if (value) item[key] = value;
+        else delete item[key];
+      }
       if (!id) draft.stores.push(item);
       return item;
     });
     res.status(id ? 200 : 201).json(store);
-  });
+  };
+  router.post('/stores', saveStore(() => undefined));
+  router.put('/stores/:id', saveStore((req) => req.params.id));
+  router.put('/stores', saveStore((req) => req.body?.id));
   router.get('/stores/:id/standings', storeScope, (req, res) => res.json(viewStore(req.snapshot, req.store, true)));
   router.post('/users', async (req, res) => {
     const email = required(req.body?.email, 'Correo electrónico', 254).toLowerCase();

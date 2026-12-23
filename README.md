@@ -44,6 +44,14 @@ Abre **http://localhost:3000**. En **Administración → Cuentas de prueba**, lo
 
 Los datos iniciales se crean una sola vez por base de datos. No reutilices la base de demostración para datos reales.
 
+## Ubicación de las tiendas
+
+Al crear o editar una tienda en **Administración general**, elige país, estado/departamento y ciudad; añade un lugar o dirección si deseas mostrarlo en el directorio. Si el catálogo no tiene ciudades para la selección, puedes escribir la ciudad. Las tiendas existentes conservan su ciudad y puedes completar su ubicación cuando quieras.
+
+El servidor usa el catálogo local de [`country-state-city`](https://github.com/harpreetkhalsagtbit/country-state-city) (GPL-3.0) sin registrarte ni configurar claves. Para consultar [Country State City API](https://countrystatecity.in/) en su lugar, configura `CSC_API_KEY` como secreto del servidor. Las respuestas se guardan temporalmente en memoria y la clave no se envía al navegador.
+
+Si usas Supabase y ya instalaste el esquema relacional, vuelve a ejecutar `supabase/schema.sql` antes de actualizar el backend. El script añade las columnas de ubicación sin reemplazar las tiendas existentes.
+
 ## Importar resultados
 
 En el panel de tienda, crea o elige un torneo y descarga su plantilla Excel. Edita la primera hoja y sube un archivo `.xlsx`, `.xls` o `.csv` (hasta 3 MB y 5.000 filas). Incluye **Jugador** y **Puntos** (por ejemplo, **Nombre del jugador** y **Puntos totales**) entre las primeras 10 filas con contenido. **POP ID**, **Categoría**, **Victorias**, **Empates** y **Derrotas** son opcionales; las estadísticas vacías valen cero. Para conservar ceros a la izquierda del POP ID en Excel, guárdalo como texto.

@@ -10,6 +10,14 @@ create table if not exists public.stores (
   sort_order integer not null
 );
 
+alter table public.stores
+  add column if not exists country text,
+  add column if not exists country_code text,
+  add column if not exists state text,
+  add column if not exists state_code text,
+  add column if not exists city text,
+  add column if not exists place text;
+
 create table if not exists public.users (
   id text primary key,
   email text not null unique,
@@ -105,9 +113,10 @@ returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object(
     'revision', meta.revision,
     'state', jsonb_build_object(
-      'stores', coalesce((select jsonb_agg(jsonb_build_object(
-        'id', s.id, 'name', s.name, 'city', s.city, 'code', s.access_code, 'active', s.active
-      ) order by s.sort_order) from public.stores s), '[]'::jsonb),
+      'stores', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'id', s.id, 'name', s.name, 'city', s.city, 'code', s.access_code, 'active', s.active,
+        'country', s.country, 'countryCode', s.country_code, 'state', s.state, 'stateCode', s.state_code, 'place', s.place
+      )) order by s.sort_order) from public.stores s), '[]'::jsonb),
       'users', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
         'id', u.id, 'email', u.email, 'name', u.name, 'hash', u.password_hash, 'role', u.role,
         'storeId', u.store_id, 'active', u.active, 'version', u.version
@@ -151,14 +160,18 @@ begin
     raise exception 'Invalid PokeTabla state';
   end if;
 
-  insert into public.stores as target (id, name, city, access_code, active, sort_order)
-    select s->>'id', s->>'name', s->>'city', s->>'code', (s->>'active')::boolean, ord
+  insert into public.stores as target (id, name, city, access_code, active, sort_order, country, country_code, state, state_code, place)
+    select s->>'id', s->>'name', s->>'city', s->>'code', (s->>'active')::boolean, ord,
+      s->>'country', s->>'countryCode', s->>'state', s->>'stateCode', s->>'place'
     from jsonb_array_elements(p_state->'stores') with ordinality as entries(s, ord)
   on conflict (id) do update set
     name = excluded.name, city = excluded.city, access_code = excluded.access_code,
-    active = excluded.active, sort_order = excluded.sort_order
-  where (target.name, target.city, target.access_code, target.active, target.sort_order)
-    is distinct from (excluded.name, excluded.city, excluded.access_code, excluded.active, excluded.sort_order);
+    active = excluded.active, sort_order = excluded.sort_order, country = excluded.country, country_code = excluded.country_code,
+    state = excluded.state, state_code = excluded.state_code, place = excluded.place
+  where (target.name, target.city, target.access_code, target.active, target.sort_order, target.country, target.country_code,
+      target.state, target.state_code, target.place)
+    is distinct from (excluded.name, excluded.city, excluded.access_code, excluded.active, excluded.sort_order, excluded.country,
+      excluded.country_code, excluded.state, excluded.state_code, excluded.place);
 
   insert into public.users as target (id, email, name, password_hash, role, store_id, active, version, sort_order)
     select u->>'id', u->>'email', u->>'name', u->>'hash', u->>'role', u->>'storeId', (u->>'active')::boolean,

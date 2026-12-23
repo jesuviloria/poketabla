@@ -16,7 +16,8 @@ import { ToastModule } from 'primeng/toast';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { ApiService } from '../../core/api.service';
 import { errorText } from '../../core/http-error';
-import { Dashboard, ManagedStore, User } from '../../core/models';
+import { Dashboard, LocationOption, ManagedStore, User } from '../../core/models';
+import { locationLabel } from '../../shared/store-location';
 
 const nonBlank: ValidatorFn = ({ value }) => value.trim() ? null : { required: true };
 const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(value).length <= 72 ? null : { maxBytes: true };
@@ -44,7 +45,17 @@ export class SuperAdmin {
   readonly userOpen = signal(false);
   readonly resetUser = signal<User | null>(null);
   readonly dialogStyle = { width: 'min(92vw, 480px)' };
-  readonly storeFields = this.forms.group({ name: ['', nonBlank], city: ['', nonBlank], active: true });
+  readonly storeFields = this.forms.group({
+    name: ['', nonBlank], countryCode: '', stateCode: '', city: ['', nonBlank], place: '', active: true
+  });
+  readonly countries = signal<LocationOption[]>([]);
+  readonly states = signal<LocationOption[]>([]);
+  readonly cities = signal<{ name: string }[]>([]);
+  readonly locationBusy = signal(false);
+  readonly locationError = signal('');
+  readonly locationLabel = locationLabel;
+  private locationRequest = 0;
+  private originalStore?: ManagedStore;
   readonly userFields = this.forms.group({
     name: ['', nonBlank],
     email: ['', [Validators.required, Validators.email, Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)]],
@@ -62,16 +73,78 @@ export class SuperAdmin {
   editStore(entry?: ManagedStore) {
     this.storeError.set('');
     this.editingStoreId.set(entry?.id);
-    this.storeFields.reset(entry ? { name: entry.name, city: entry.city, active: entry.active } : undefined);
+    this.originalStore = entry;
+    this.storeFields.reset(entry ? {
+      name: entry.name, city: entry.city, active: entry.active, countryCode: entry.countryCode ?? '',
+      stateCode: entry.stateCode ?? '', place: entry.place ?? ''
+    } : undefined);
     this.storeOpen.set(true);
+    void this.loadLocations();
+  }
+
+  changeCountry() {
+    this.storeFields.controls.stateCode.reset();
+    this.changeState();
+  }
+
+  changeState() {
+    this.storeFields.controls.city.reset();
+    void this.loadLocations();
+  }
+
+  async loadLocations() {
+    const request = ++this.locationRequest;
+    const isCurrent = () => request === this.locationRequest && this.storeOpen() && !this.destroyRef.destroyed;
+    const { countryCode, stateCode, city } = this.storeFields.getRawValue();
+    const entry = this.originalStore;
+    this.locationBusy.set(true);
+    this.locationError.set('');
+    this.states.set([]);
+    this.cities.set([]);
+    try {
+      const countries = this.countries().length ? this.countries() :
+        await this.api.request<LocationOption[]>('GET', '/locations/countries');
+      if (!isCurrent()) return;
+      this.countries.set(this.withSavedOption(countries, entry?.countryCode, entry?.country));
+      if (!countryCode) return;
+      const path = '/locations/countries/' + encodeURIComponent(countryCode) + '/states';
+      const states = await this.api.request<LocationOption[]>('GET', path);
+      if (!isCurrent()) return;
+      this.states.set(this.withSavedOption(states, entry?.countryCode === countryCode ? entry.stateCode : undefined, entry?.state));
+      if (!stateCode) return;
+      const cities = await this.api.request<{ name: string }[]>('GET', path + '/' + encodeURIComponent(stateCode) + '/cities');
+      if (!isCurrent()) return;
+      this.cities.set(cities.length && city && !cities.some(({ name }) => name === city) ? [...cities, { name: city }] : cities);
+    } catch (error) {
+      if (isCurrent()) this.locationError.set(errorText(error));
+    } finally {
+      if (isCurrent()) this.locationBusy.set(false);
+    }
+  }
+
+  private withSavedOption(options: LocationOption[], code?: string, name?: string) {
+    return code && name && !options.some((option) => option.code === code) ? [...options, { code, name }] : options;
+  }
+
+  canSaveStore() {
+    const { countryCode, stateCode } = this.storeFields.getRawValue();
+    if (this.storeFields.invalid) return false;
+    if (!countryCode) return !!this.editingStoreId() && !this.originalStore?.countryCode;
+    return !this.locationBusy() && !this.locationError() && (!this.states().length || !!stateCode);
   }
 
   saveStore() {
-    if (this.storeFields.invalid) return;
+    if (!this.canSaveStore()) return;
     void this.run(async () => {
       this.storeError.set('');
       const id = this.editingStoreId();
-      try { await this.api.request('PUT', '/superadmin/stores', { id, ...this.storeFields.getRawValue() }); }
+      const fields = this.storeFields.getRawValue();
+      const country = this.countries().find(({ code }) => code === fields.countryCode)?.name ?? '';
+      const state = this.states().find(({ code }) => code === fields.stateCode)?.name ?? '';
+      try {
+        await this.api.request(id ? 'PUT' : 'POST', '/superadmin/stores' + (id ? '/' + encodeURIComponent(id) : ''),
+          { ...fields, country, state, place: fields.place.trim() });
+      }
       catch (error) { this.storeError.set(errorText(error)); return; }
       this.storeOpen.set(false);
       this.notify(id ? 'Tienda actualizada.' : 'Tienda creada.');

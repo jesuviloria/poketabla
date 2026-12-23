@@ -11,6 +11,7 @@ import { errorText } from '../../core/http-error';
 import { StandingsView, Store } from '../../core/models';
 import { savedStoreCode } from '../../core/store-code';
 import { fold } from '../../shared/normalize-text';
+import { locationLabel } from '../../shared/store-location';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
 
 @Component({
@@ -40,7 +41,7 @@ import { StoreAccessForm } from '../../shared/store-access/store-access-form';
             <label for="store-search">Buscar tienda</label>
             <div class="row">
               <input pInputText #storeSearch id="store-search" type="search" [value]="search()" (input)="search.set(storeSearch.value)"
-                placeholder="Nombre o ciudad" />
+                placeholder="Nombre o ubicación" />
               @if (search()) { <p-button type="button" label="Limpiar" variant="text" ariaLabel="Limpiar búsqueda" (onClick)="clearSearch()" /> }
             </div>
           </div>
@@ -52,11 +53,13 @@ import { StoreAccessForm } from '../../shared/store-access/store-access-form';
                 <span class="store-mark" [attr.data-accent]="i % 3" aria-hidden="true">{{ store.name.slice(0, 2).toUpperCase() }}</span>
                 <p-tag severity="secondary" [value]="store.tournamentCount + (store.tournamentCount === 1 ? ' torneo' : ' torneos')" />
               </div>
-              <div><h2>{{ store.name }}</h2><p class="subtitle city">{{ store.city }}</p></div>
+              <div><h2>{{ store.name }}</h2><p class="subtitle city break-word">{{ locationLabel(store) }}</p>
+                @if (store.place) { <p class="subtitle break-word">{{ store.place }}</p> }
+              </div>
               <p-button [label]="hasSavedCode(store.id) ? 'Ver clasificación' : 'Ingresar código'" icon="pi pi-arrow-right" iconPos="right" [outlined]="true" (onClick)="open(store, $event)" />
             </article></p-card>
           } @empty { <p class="empty" role="status">{{ entries.length
-              ? 'No encontramos tiendas. Prueba con otro nombre o ciudad.'
+              ? 'No encontramos tiendas. Prueba con otro nombre o ubicación.'
               : 'Todavía no hay tiendas activas.' }}</p> }
         </div>
       } @else { <p role="status">Cargando tiendas…</p> }
@@ -112,9 +115,11 @@ export class Directory {
   readonly stores = signal<Store[] | null>(null);
   readonly error = signal('');
   readonly search = signal('');
+  readonly locationLabel = locationLabel;
   readonly filteredStores = computed(() => {
     const query = fold(this.search());
-    return (this.stores() ?? []).filter((store) => fold(store.name).includes(query) || fold(store.city).includes(query));
+    return (this.stores() ?? []).filter((store) =>
+      [store.name, store.city, store.state, store.country, store.place].some((value) => value && fold(value).includes(query)));
   });
   readonly dialogStore = signal<Store | null>(null);
   readonly hasSavedCode = savedStoreCode;
