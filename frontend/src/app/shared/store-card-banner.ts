@@ -1,10 +1,11 @@
-import { Component, input } from '@angular/core';
+import { Component, input, linkedSignal } from '@angular/core';
 
 @Component({
   selector: 'pt-store-card-banner',
   template: `
     @if (image()) {
-      <img class="art" [src]="image()" alt="" loading="lazy" decoding="async" />
+      <img #art class="art" [class.contain]="containImage()" [src]="image()" alt="" loading="lazy" decoding="async"
+        (load)="updateFit(art)" />
     } @else {
       <svg class="watermark" viewBox="0 0 112 112" fill="none" aria-hidden="true">
         <circle cx="56" cy="56" r="51" />
@@ -13,9 +14,9 @@ import { Component, input } from '@angular/core';
         <circle cx="56" cy="56" r="9" />
       </svg>
     }
-    <div class="shade" aria-hidden="true"></div>
+    <div class="shade" [class.custom]="image()" aria-hidden="true"></div>
     <div class="heading">
-      <span class="brand"><span aria-hidden="true"></span> PokeTabla</span>
+      @if (!image()) { <span class="brand"><span aria-hidden="true"></span> PokeTabla</span> }
       <ng-content />
     </div>
   `,
@@ -27,11 +28,13 @@ import { Component, input } from '@angular/core';
         linear-gradient(135deg, #1e3a8a, #101e35 82%);
     }
     .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .art.contain { object-fit: contain; background: #070b14; padding: 8px 12px 42px; }
     .watermark {
       position: absolute; inset: -25% -5% auto auto; width: clamp(175px, 65%, 335px); aspect-ratio: 1;
       color: #d8ecff; opacity: .22; stroke: currentColor; stroke-width: 4; transform: rotate(-22deg);
     }
     .shade { position: absolute; inset: 0; background: linear-gradient(0deg, #071226ed, #07122674 65%, #07122620); }
+    .shade.custom { background: linear-gradient(0deg, #071226cc 0%, #07122644 18%, transparent 35%); }
     .heading { position: relative; display: grid; justify-items: start; gap: 7px; padding: 18px; min-width: 0; }
     .brand {
       display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px;
@@ -42,4 +45,10 @@ import { Component, input } from '@angular/core';
 })
 export class StoreCardBanner {
   readonly image = input('');
+  readonly containImage = linkedSignal({ source: this.image, computation: (): boolean => false });
+
+  updateFit(image: HTMLImageElement) {
+    if (image.currentSrc !== image.src) return;
+    this.containImage.set(image.naturalWidth / image.naturalHeight < 1.35);
+  }
 }
