@@ -46,7 +46,7 @@ Los datos iniciales se crean una sola vez por base de datos. No reutilices la ba
 
 ## Ubicación de las tiendas
 
-Al crear o editar una tienda en **Administración general**, elige país, estado/departamento y ciudad; añade un lugar o dirección si deseas mostrarlo en el directorio. Si el catálogo no tiene ciudades para la selección, puedes escribir la ciudad. Las tiendas existentes conservan su ciudad y puedes completar su ubicación cuando quieras.
+Al crear o editar una tienda en **Administración general**, elige país y estado/departamento, si existe. Puedes seleccionar una ciudad del catálogo o escribirla. Añade un lugar o dirección si deseas mostrarlo en el directorio. Las tiendas existentes conservan su ciudad y puedes completar su ubicación cuando quieras.
 
 El servidor usa el catálogo local de [`country-state-city`](https://github.com/harpreetkhalsagtbit/country-state-city) (GPL-3.0) sin registrarte ni configurar claves. Para consultar [Country State City API](https://countrystatecity.in/) en su lugar, configura `CSC_API_KEY` como secreto del servidor. Las respuestas se guardan temporalmente en memoria y la clave no se envía al navegador.
 

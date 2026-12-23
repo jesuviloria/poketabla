@@ -104,9 +104,10 @@
             <label id="store-city-label" for="store-city">Ciudad</label>
             @if (cities().length || (!editingStoreId() && !storeFields.controls.countryCode.value) ||
                 (states().length && !storeFields.controls.stateCode.value) || (locationBusy() && storeFields.controls.countryCode.value)) {
-              <p-select inputId="store-city" ariaLabelledBy="store-city-label" formControlName="city"
+              <p-select inputId="store-city" ariaLabel="Ciudad" formControlName="city"
                 [options]="cities()" optionLabel="name" optionValue="name" [filter]="true" filterPlaceholder="Buscar ciudad"
-                placeholder="Selecciona una ciudad" [readonly]="!cities().length" appendTo="body" />
+                placeholder="Selecciona o escribe una ciudad" [editable]="!!cities().length" maxlength="120"
+                [readonly]="!cities().length" appendTo="body" />
             } @else {
               <input pInputText id="store-city" formControlName="city" maxlength="120" required />
             }

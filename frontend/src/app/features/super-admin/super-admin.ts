@@ -19,7 +19,7 @@ import { errorText } from '../../core/http-error';
 import { Dashboard, LocationOption, ManagedStore, User } from '../../core/models';
 import { locationLabel } from '../../shared/store-location';
 
-const nonBlank: ValidatorFn = ({ value }) => value.trim() ? null : { required: true };
+const nonBlank: ValidatorFn = ({ value }) => typeof value === 'string' && value.trim() ? null : { required: true };
 const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(value).length <= 72 ? null : { maxBytes: true };
 
 @Component({
@@ -95,7 +95,7 @@ export class SuperAdmin {
   async loadLocations() {
     const request = ++this.locationRequest;
     const isCurrent = () => request === this.locationRequest && this.storeOpen() && !this.destroyRef.destroyed;
-    const { countryCode, stateCode, city } = this.storeFields.getRawValue();
+    const { countryCode, stateCode } = this.storeFields.getRawValue();
     const entry = this.originalStore;
     this.locationBusy.set(true);
     this.locationError.set('');
@@ -114,7 +114,7 @@ export class SuperAdmin {
       if (!stateCode) return;
       const cities = await this.api.request<{ name: string }[]>('GET', path + '/' + encodeURIComponent(stateCode) + '/cities');
       if (!isCurrent()) return;
-      this.cities.set(cities.length && city && !cities.some(({ name }) => name === city) ? [...cities, { name: city }] : cities);
+      this.cities.set(cities);
     } catch (error) {
       if (isCurrent()) this.locationError.set(errorText(error));
     } finally {
@@ -143,7 +143,7 @@ export class SuperAdmin {
       const state = this.states().find(({ code }) => code === fields.stateCode)?.name ?? '';
       try {
         await this.api.request(id ? 'PUT' : 'POST', '/superadmin/stores' + (id ? '/' + encodeURIComponent(id) : ''),
-          { ...fields, country, state, place: fields.place.trim() });
+          { ...fields, country, state, city: fields.city.trim(), place: fields.place.trim() });
       }
       catch (error) { this.storeError.set(errorText(error)); return; }
       this.storeOpen.set(false);
