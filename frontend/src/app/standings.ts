@@ -97,6 +97,7 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
 })
 export class Standings {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly api = inject(Api);
   private readonly sort = viewChild(MatSort);
   private readonly router = inject(Router);
@@ -138,12 +139,16 @@ export class Standings {
     this.search.set('');
     this.table.filter = '';
     this.select(0);
-    const preview = this.router.currentNavigation()?.extras.info;
-    const previewCode = !this.support && this.api.currentUser() && typeof preview === 'string' ? preview : '';
+    const info = this.router.currentNavigation()?.extras.info;
+    if (!this.support && this.api.currentUser() && typeof info === 'object' && info && 'storeId' in info && info.storeId === id
+        && 'code' in info && typeof info.code === 'string') {
+      this.gate.set(false);
+      void this.load(info.code, 'preview');
+      return;
+    }
     const savedCode = this.support ? null : sessionStorage.getItem(storeCode(id));
-    this.gate.set(!this.support && !previewCode && !savedCode);
-    if (previewCode) void this.load(previewCode, 'preview');
-    else if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
+    this.gate.set(!this.support && !savedCode);
+    if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
   }
 
   unlock() {

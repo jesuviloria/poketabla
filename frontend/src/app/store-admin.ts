@@ -11,7 +11,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, map } from 'rxjs';
-import { Api, errorText, storeCode, StorePanel, Tournament, Upload } from './api';
+import { Api, errorText, StorePanel, Tournament, Upload } from './api';
 import { Confirm } from './confirm';
 
 interface Feedback { message: string; error: boolean; }
@@ -33,7 +33,7 @@ const accessNotices = new Map([
           <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
         @if (panel()?.store; as store) {
           @if (store.active) {
-            <a mat-stroked-button [routerLink]="['/tienda', store.id]" [info]="store.code">Ver clasificación publicada</a>
+            <a mat-stroked-button [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
           }
         }
       </div>
@@ -258,8 +258,9 @@ export class StoreAdmin {
     const store = this.panel()?.store;
     const tournament = this.selectedTournament();
     if (!store || !tournament?.active) return;
-    sessionStorage.setItem(storeCode(store.id), store.code);
-    void this.router.navigate(['/tienda', store.id], { queryParams: { torneo: tournament.id } });
+    void this.router.navigate(['/tienda', store.id], {
+      queryParams: { torneo: tournament.id }, info: { storeId: store.id, code: store.code }
+    });
   }
 
   importFile(input: HTMLInputElement) {

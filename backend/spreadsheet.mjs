@@ -8,11 +8,12 @@ const maxSheetRows = maxRows + maxHeaderRows + 2;
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 const header = (value) => fold(value).replace(/[^a-z0-9]/g, '');
 const playerNameKey = (name) => name.trim().toLowerCase().normalize('NFD')
-  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ');
+  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '');
+const collapseSpaces = (name) => name.replace(/\s+/g, ' ');
 const cellText = (value) => String(value ?? '').trim();
 const fields = {
   name: ['jugador', 'nombre', 'nombredeljugador', 'nombrejugador', 'player', 'playername'],
-  popId: ['popid', 'idpop', 'pop', 'id'],
+  popId: ['popid', 'idpop', 'pop', 'playerid', 'idjugador'],
   category: ['categoria', 'category', 'division'],
   points: ['puntos', 'puntostotales', 'totalpuntos', 'puntaje', 'points', 'totalpoints'],
   wins: ['victorias', 'ganadas', 'wins', 'w'],
@@ -73,7 +74,7 @@ export function readPlayers(buffer, extension) {
       return cellText((formatted ? cell?.w : undefined) ?? cell?.v);
     };
     const player = { name: value('name', true), popId: value('popId', true), category: value('category', true) };
-    if (!value('points') && /^(?:\*|nota:)/i.test(player.name)) continue;
+    if (/^(?:\*|nota:)/i.test(player.name) && !player.popId && statFields.every((key) => !value(key))) continue;
     const rowNumber = sheetRow + 1;
     if (!player.name || player.name.length > 120 || player.popId.length > 40 || player.category.length > 60) {
       throw new Error('Revisa el nombre, POP ID y categoría de la fila ' + rowNumber + '.');
@@ -97,13 +98,24 @@ export function mergePlayers(existing, incoming, accumulate) {
   const seen = new Set();
   const byPopId = new Map();
   const byName = new Map();
+  const byCollapsedName = new Map();
+  const indexName = (map, key, player) => map.set(key, map.has(key) ? null : player);
   const index = (player) => {
     if (player.popId) byPopId.set(player.popId, player);
-    else byName.set(playerNameKey(player.name), player);
+    else {
+      const key = playerNameKey(player.name);
+      indexName(byName, key, player);
+      indexName(byCollapsedName, collapseSpaces(key), player);
+    }
+  };
+  const matchName = (name) => {
+    const key = playerNameKey(name);
+    return byName.has(key) ? byName.get(key) : byCollapsedName.get(collapseSpaces(key));
   };
   players.forEach(index);
   for (const row of incoming) {
-    const match = row.popId ? byPopId.get(row.popId) : byName.get(playerNameKey(row.name));
+    const match = row.popId ? byPopId.get(row.popId) : matchName(row.name);
+    if (match === null) throw new Error('Hay más de un jugador llamado ' + row.name + '. Incluye el POP ID.');
     if (match && (!accumulate || seen.has(match))) {
       throw new Error('Hay un jugador repetido en el archivo: ' + row.name + '.');
     }

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import XLSX from 'xlsx';
 import { createApp } from './server.mjs';
+import { mergePlayers } from './spreadsheet.mjs';
 
 let dir, server, base, dbPath;
 const options = { demo: true };
@@ -118,7 +119,7 @@ test('El administrador de tienda descarga la plantilla y solo administra su tien
 
 test('Excel reemplaza, CSV acumula por POP ID o nombre y el historial registra ambos', async () => {
   const res = await fileImport('replace', [
-    ['Player', 'ID', 'Division', 'W', 'T', 'L', 'Points'],
+    ['Player', 'Player ID', 'Division', 'W', 'T', 'L', 'Points'],
     ['Ana Prueba', '00123', 'Máster', 2, 0, 1, 6], ['Luis Pérez', '', 'Sénior', 1, 0, 1, 3]
   ]);
   assert.equal(res.status, 201);
@@ -221,6 +222,37 @@ test('Sumar puntos combina nombres con acentos y espacios y confirma recargas; r
   assert.deepEqual((await weeklyScores()).map(({ points }) => points), [11, 8]);
   assert.equal((await uploadBuffer('replace', first, { targetId: weeklyId })).status, 201);
   assert.deepEqual(await weeklyScores(), initial);
+});
+
+test('ID genérico se ignora y los jugadores con prefijo de nota conservan sus resultados', async () => {
+  const res = await fileImport('replace', [
+    ['ID', 'Jugador', 'ID POP', 'Puntos', 'Victorias', 'Derrotas', 'Empates'],
+    ['1', '* Ana', '0008123'], ['2', '* Beto', '', '', 1], ['3', '* Ceci', '', '', '', 1],
+    ['4', 'Nota: Dani', '', '', '', '', 0], ['5', 'Nota: revisar mesa 4']
+  ], 'xlsx', weeklyId);
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).rows, 4);
+  const players = await weeklyScores();
+  assert.deepEqual(players.find(({ name }) => name === '* Ana')?.popId, '0008123');
+  assert.deepEqual(players.find(({ name }) => name === '* Beto')?.wins, 1);
+  assert.deepEqual(players.find(({ name }) => name === '* Ceci')?.losses, 1);
+  assert.deepEqual(players.find(({ name }) => name === 'Nota: Dani')?.ties, 0);
+  assert.ok((players.filter(({ name }) => name !== '* Ana')).every(({ popId }) => !popId));
+  const invalid = await fileImport('replace', [
+    ['Jugador', 'Puntos', 'Victorias'], ['* Eva', '', 'muchas']
+  ], 'xlsx', weeklyId);
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /fila 2/);
+  assert.deepEqual(await weeklyScores(), players);
+});
+
+test('La carga respeta la separación histórica de nombres y rechaza coincidencias por espacios ambiguas', () => {
+  const player = (name, points) => ({ name, points, popId: '', category: '', wins: 0, losses: 0, ties: 0 });
+  const existing = [player('Lucía Pérez', 4), player('Lucía   Pérez', 10)];
+  assert.deepEqual(mergePlayers(existing, [player('LUCIA PEREZ', 3), player('LUCIA   PEREZ', 5)], true),
+    [player('LUCIA PEREZ', 7), player('LUCIA   PEREZ', 15)]);
+  assert.throws(() => mergePlayers(existing, [player('LUCÍA  PÉREZ', 5)], true), /Incluye el POP ID/);
+  assert.deepEqual(mergePlayers([], [player('Lucía   Pérez', 4)], true), [player('Lucía   Pérez', 4)]);
 });
 
 test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para soporte', async () => {
