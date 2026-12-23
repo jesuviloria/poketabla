@@ -79,6 +79,8 @@ Para verificar la integración en QA, confirma que el arranque indique `Almacén
 
 Antes de actualizar a la versión con auditoría, vuelve a ejecutar `supabase/schema.sql`. La sesión administrativa usa una cookie HttpOnly que se marca Secure bajo HTTPS. Usa el mismo origen para el frontend y la API, y asegúrate de que el proxy reemplace el encabezado `X-Forwarded-Proto` por el protocolo real. Los clientes HTTP deben conservar la cookie que devuelve `POST /api/login`; el token ya no se incluye en el JSON.
 
+Para las solicitudes que modifican datos, la API verifica que `Origin` (o `Referer`) corresponda al host público. Los clientes que usan la cookie deben enviar uno de esos encabezados. Si hay un proxy, debe reemplazar `X-Forwarded-Host` con el host público o eliminar el encabezado si preserva `Host`.
+
 `GET /api/superadmin/audit-logs` devuelve los últimos 100 eventos al superadministrador. El registro incluye el correo y la IP de quien realiza la acción, por lo que debe mantenerse privado y sujeto a la política de retención del despliegue. No se guardan contraseñas ni tokens en ese registro. Revoca las claves que se hayan compartido y reemplázalas mediante los secretos del entorno, no en el repositorio ni en el chat.
 
 ## Verificación

@@ -1,4 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
@@ -19,11 +20,35 @@ import { errorText } from '../../core/http-error';
 import { Dashboard, LocationOption, ManagedStore, User } from '../../core/models';
 import { locationLabel } from '../../shared/store-location';
 
+interface AuditEntry {
+  id: string;
+  createdAt: string;
+  actorEmail: string | null;
+  actorUserId: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  ip: string | null;
+}
+
+const auditActions = new Map([
+  ['auth.login', 'Inicio de sesión'],
+  ['store.create', 'Creación de tienda'],
+  ['store.update', 'Edición de tienda'],
+  ['user.create', 'Creación de cuenta'],
+  ['user.update', 'Edición de cuenta'],
+  ['user.delete', 'Eliminación de cuenta'],
+  ['standings.upload', 'Carga de clasificación'],
+  ['store.card_image.update', 'Cambio de imagen de tarjeta'],
+  ['store.card_image.delete', 'Restauración de imagen de tarjeta']
+]);
+const auditTargets = new Map([['store', 'Tienda'], ['user', 'Usuario'], ['tournament', 'Torneo']]);
+
 const nonBlank: ValidatorFn = ({ value }) => typeof value === 'string' && value.trim() ? null : { required: true };
 const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(value).length <= 72 ? null : { maxBytes: true };
 
 @Component({
-  imports: [FormsModule, ReactiveFormsModule, RouterLink, ButtonModule, CardModule, DialogModule, InputTextModule,
+  imports: [DatePipe, FormsModule, ReactiveFormsModule, RouterLink, ButtonModule, CardModule, DialogModule, InputTextModule,
     PasswordModule, SelectModule, TableModule, TagModule, ToastModule, ToggleSwitchModule],
   templateUrl: './super-admin.html',
   styles: `.stats { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .stats strong { display: block; font-size: 2rem; } .stats span { color: var(--muted); font-weight: 650; } @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`
@@ -36,6 +61,11 @@ export class SuperAdmin {
   private readonly destroyRef = inject(DestroyRef);
   private readonly forms = inject(FormBuilder).nonNullable;
   readonly dashboard = signal<Dashboard | null>(null);
+  readonly auditEntries = signal<AuditEntry[] | null>(null);
+  readonly auditBusy = signal(false);
+  readonly auditError = signal('');
+  readonly auditActions = auditActions;
+  readonly auditTargets = auditTargets;
   readonly busy = signal(false);
   readonly error = signal('');
   readonly storeError = signal('');
@@ -64,9 +94,21 @@ export class SuperAdmin {
   });
   newPassword = '';
 
-  constructor() { void this.run(() => this.load()); }
+  constructor() {
+    void this.run(() => this.load());
+    void this.loadAudit();
+  }
 
   private async load() { this.dashboard.set(await this.api.request<Dashboard>('GET', '/superadmin/dashboard')); }
+
+  async loadAudit() {
+    if (this.auditBusy()) return;
+    this.auditBusy.set(true);
+    this.auditError.set('');
+    try { this.auditEntries.set(await this.api.request<AuditEntry[]>('GET', '/superadmin/audit-logs')); }
+    catch (error) { this.auditError.set(errorText(error)); }
+    finally { this.auditBusy.set(false); }
+  }
 
   storeName(id?: string) { return this.dashboard()?.stores.find((store) => store.id === id)?.name ?? 'Tienda'; }
 
