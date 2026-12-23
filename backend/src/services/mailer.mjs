@@ -1,16 +1,13 @@
-export function createPasswordResetMailer({ resendApiKey, mailFrom, appUrl }) {
-  if (!resendApiKey) return null;
+import { passwordResetEmailTemplate, welcomeEmailTemplate } from './email-templates.mjs';
+
+export function createMailer({ resendApiKey, mailFrom, appUrl }) {
+  if (!resendApiKey) return {};
   const base = URL.parse(appUrl);
   if (!base || !['https:', 'http:'].includes(base.protocol) || base.username || base.password) {
     throw new Error('Configura APP_URL con la URL pública de PokeTabla para enviar correos de recuperación.');
   }
 
-  return async (email, token) => {
-    const url = new URL('/restablecer-contrasena', base);
-    url.searchParams.set('token', token);
-    const intro = 'Recibimos una solicitud para restablecer tu contraseña de PokeTabla.';
-    const expiration = 'Este enlace vence en 30 minutos y solo se puede usar una vez.';
-    const ignore = 'Si no solicitaste el cambio, puedes ignorar este correo.';
+  const send = async (email, subject, text, html) => {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + resendApiKey, 'Content-Type': 'application/json' },
@@ -18,11 +15,28 @@ export function createPasswordResetMailer({ resendApiKey, mailFrom, appUrl }) {
       body: JSON.stringify({
         from: mailFrom || 'PokeTabla <onboarding@resend.dev>',
         to: [email],
-        subject: 'Restablece tu contraseña de PokeTabla',
-        text: intro + '\n\n' + url.href + '\n\n' + expiration + '\n' + ignore,
-        html: `<p>${intro}</p><p><a href="${url.href}">Restablecer contraseña</a></p><p>${expiration}</p><p>${ignore}</p>`
+        subject, text, html
       })
     });
-    if (!response.ok) throw new Error('Resend no aceptó el correo de recuperación.');
+    if (!response.ok) throw new Error('Resend no aceptó el correo.');
+  };
+
+  return {
+    sendPasswordReset({ email, name, token }) {
+      const url = new URL('/restablecer-contrasena', base);
+      url.searchParams.set('token', token);
+      const resetUrl = url.href;
+      const text = `Hola, ${name}. Recibimos una solicitud para restablecer tu contraseña de PokeTabla.\n\n${resetUrl}\n\n`
+        + 'Este enlace vence en 30 minutos y solo se puede usar una vez.\nSi no solicitaste este cambio, ignora este correo.';
+      return send(email, 'Restablece tu contraseña de PokeTabla', text, passwordResetEmailTemplate({ name, resetUrl }));
+    },
+    sendWelcomeEmail({ email, name, storeName }) {
+      const loginUrl = new URL('/login', base).href;
+      const text = `Hola, ${name}. Te damos la bienvenida a PokeTabla. Ya puedes administrar ${storeName}.\n\n`
+        + `Inicia sesión con ${email}: ${loginUrl}\n\n`
+        + 'La persona que creó tu cuenta te compartirá la contraseña temporal por separado. Tendrás que cambiarla al iniciar sesión por primera vez. '
+        + 'Si no la tienes, usa «¿Olvidaste tu contraseña?» en el inicio de sesión.';
+      return send(email, 'Te damos la bienvenida a PokeTabla', text, welcomeEmailTemplate({ email, name, storeName, loginUrl }));
+    }
   };
 }
