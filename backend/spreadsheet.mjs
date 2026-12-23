@@ -3,56 +3,77 @@ import XLSX from 'xlsx';
 
 const maxRows = 5000;
 const utf8Bom = Buffer.from([0xef, 0xbb, 0xbf]);
+const maxHeaderRows = 10;
+const maxSheetRows = maxRows + maxHeaderRows + 2;
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 const header = (value) => fold(value).replace(/[^a-z0-9]/g, '');
 const playerNameKey = (name) => name.trim().toLowerCase().normalize('NFD')
-  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '');
+  .replace(/n\u0303/g, 'ñ').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ');
+const cellText = (value) => String(value ?? '').trim();
 const fields = {
-  name: ['jugador', 'nombre', 'player'],
-  popId: ['popid', 'id'],
-  category: ['categoria', 'division'],
-  points: ['puntos', 'points'],
-  wins: ['victorias', 'wins', 'w'],
-  losses: ['derrotas', 'losses', 'l'],
-  ties: ['empates', 'ties', 't']
+  name: ['jugador', 'nombre', 'nombredeljugador', 'nombrejugador', 'player', 'playername'],
+  popId: ['popid', 'idpop', 'pop', 'id'],
+  category: ['categoria', 'category', 'division'],
+  points: ['puntos', 'puntostotales', 'totalpuntos', 'puntaje', 'points', 'totalpoints'],
+  wins: ['victorias', 'ganadas', 'wins', 'w'],
+  losses: ['derrotas', 'perdidas', 'losses', 'l'],
+  ties: ['empates', 'empatadas', 'ties', 't']
 };
 const statFields = ['wins', 'losses', 'ties', 'points'];
 
 export function readPlayers(buffer, extension) {
-  let sheet, rows;
+  let sheet, rows, range;
   try {
     const input = extension === '.csv' && !buffer.subarray(0, utf8Bom.length).equals(utf8Bom) && isUtf8(buffer)
       ? Buffer.concat([utf8Bom, buffer]) : buffer;
-    const book = XLSX.read(input, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
+    const book = XLSX.read(input, { type: 'buffer', raw: true, sheetRows: maxSheetRows, sheets: 0 });
     sheet = book.Sheets[book.SheetNames[0]];
+    range = sheet?.['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
     rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true });
   } catch {
     throw new Error('No se pudo leer el archivo. Usa una hoja Excel o CSV válida.');
   }
-  if (rows.length > maxRows + 1) throw new Error('El archivo admite hasta 5.000 filas de datos.');
-  const headers = (rows.shift() ?? []).map(header);
-  const columns = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
-    [key, headers.findIndex((label) => aliases.includes(label))]));
-  if (columns.name === -1 || columns.points === -1) {
-    throw new Error('La primera fila debe incluir las columnas Jugador y Puntos.');
+  let columns, headerIndex = -1, scanned = 0;
+  for (const [index, row] of rows.entries()) {
+    if (!row.some(cellText)) continue;
+    const labels = row.map(header);
+    const matched = Object.fromEntries(Object.entries(fields).map(([key, aliases]) =>
+      [key, labels.findIndex((label) => aliases.includes(label))]));
+    if (matched.name >= 0 && matched.points >= 0) {
+      columns = matched;
+      headerIndex = index;
+      break;
+    }
+    if (++scanned === maxHeaderRows) break;
   }
-  const start = XLSX.utils.decode_range(sheet['!ref']).s;
-  const mappedColumns = new Set(Object.values(columns).filter((column) => column >= 0));
-  const errorCell = Object.keys(sheet).find((address) => sheet[address]?.t === 'e'
-    && mappedColumns.has(XLSX.utils.decode_cell(address).c - start.c));
+  if (!columns) {
+    throw new Error('No se encontraron las columnas Jugador y Puntos en las primeras 10 filas con contenido.');
+  }
+  if (rows.length - headerIndex - 1 > maxRows || range.e.r >= maxSheetRows - 1) {
+    throw new Error('El archivo admite hasta 5.000 filas de datos.');
+  }
+  const importedColumns = Object.values(columns).filter((column) => column >= 0);
+  const start = range.s;
+  const errorCell = Object.keys(sheet).find((address) => {
+    if (sheet[address]?.t !== 'e') return false;
+    const cell = XLSX.utils.decode_cell(address);
+    return cell.r > start.r + headerIndex && importedColumns.includes(cell.c - start.c);
+  });
   if (errorCell) {
     throw new Error('Revisa la celda ' + errorCell + ': contiene un error de Excel (' + (sheet[errorCell].w ?? 'valor no válido') + ').');
   }
   const players = [];
-  for (const [index, row] of rows.entries()) {
-    if (!row.some((value, column) => mappedColumns.has(column) && String(value ?? '').trim())) continue;
-    const sheetRow = start.r + index + 1;
+  for (let index = headerIndex + 1; index < rows.length; index++) {
+    const row = rows[index];
+    if (!importedColumns.some((column) => cellText(row[column]))) continue;
+    const sheetRow = start.r + index;
     const value = (key, formatted = false) => {
       const column = columns[key];
       const cell = column < 0 ? undefined : sheet[XLSX.utils.encode_cell({ r: sheetRow, c: start.c + column })];
-      return String((formatted ? cell?.w : undefined) ?? cell?.v ?? '').trim();
+      return cellText((formatted ? cell?.w : undefined) ?? cell?.v);
     };
     const player = { name: value('name', true), popId: value('popId', true), category: value('category', true) };
+    if (!value('points') && /^(?:\*|nota:)/i.test(player.name)) continue;
     const rowNumber = sheetRow + 1;
     if (!player.name || player.name.length > 120 || player.popId.length > 40 || player.category.length > 60) {
       throw new Error('Revisa el nombre, POP ID y categoría de la fila ' + rowNumber + '.');

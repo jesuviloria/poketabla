@@ -164,7 +164,8 @@ export class Standings {
       if (revision !== this.revision) return;
       if (!this.support && source !== 'preview') sessionStorage.setItem(storeCode(id), code);
       this.view.set(view);
-      this.select(0);
+      const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
+      this.select(Math.max(0, view.tournaments.findIndex(tournament => tournament.id === tournamentId)));
       this.gate.set(false);
     } catch (error) {
       if (revision !== this.revision) return;

@@ -56,16 +56,24 @@ async function scores(code = 'PIKA2026') {
   return res.json();
 }
 
-function fileImport(mode, rows, format = 'xlsx', targetId = tourId, range, token = storeToken) {
+function workbookBuffer(rows, format, range) {
   const book = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   if (range) sheet['!ref'] = range;
   XLSX.utils.book_append_sheet(book, sheet, 'Resultados');
-  const file = XLSX.write(book, { type: 'buffer', bookType: format });
+  return XLSX.write(book, { type: 'buffer', bookType: format });
+}
+
+function uploadBuffer(mode, file, { format = 'xlsx', targetId = tourId, forceDuplicate, token = storeToken } = {}) {
   const form = new FormData();
   form.set('mode', mode);
   form.set('file', new Blob([file]), 'resultados.' + format);
+  if (forceDuplicate !== undefined) form.set('forceDuplicate', forceDuplicate);
   return request('/admin/tournaments/' + targetId + '/import', 'POST', form, token);
+}
+
+function fileImport(mode, rows, format = 'xlsx', targetId, range, token) {
+  return uploadBuffer(mode, workbookBuffer(rows, format, range), { format, targetId, token });
 }
 
 async function importedPlayers() {
@@ -151,6 +159,68 @@ test('El CSV UTF-8 sin BOM conserva los acentos en la clasificación publicada',
   const [player] = tournaments.find((tournament) => tournament.id === tournamentId).players;
   assert.equal(player.name, 'Ana Móvil');
   assert.equal(player.category, 'Sénior');
+});
+
+const weeklyId = storeId + '-2';
+const weeklyScores = async () => (await scores()).tournaments.find((t) => t.id === weeklyId).players;
+
+test('Excel encuentra los encabezados entre títulos y filas vacías e ignora las notas', async () => {
+  const headers = ['Nombre del jugador', 'ID. POP', 'Categoría', 'Puntos totáles', 'Ganadas', 'Perdidas', 'Empatadas', 'Observaciones'];
+  const file = workbookBuffer([
+    [], ['Liga Semanal PokéCenter - Jornada 1'], [], headers,
+    ['Lucía Pérez', '0008123', 'Máster', 7, 2, 0, 1], [],
+    ['', '', '', '', '', '', '', 'Mesa revisada'],
+    ['José Ángel Muñoz', '0009314', 'Sénior', 6, 2, 1, 0],
+    ['* Pendiente de revisar mesa 4'], ['Nota: resultados confirmados']
+  ], 'xlsx');
+  const res = await uploadBuffer('replace', file, { targetId: weeklyId });
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).rows, 2);
+  const players = await weeklyScores();
+  assert.deepEqual(players, [
+    { name: 'Lucía Pérez', popId: '0008123', category: 'Máster', points: 7, wins: 2, losses: 0, ties: 1, position: 1 },
+    { name: 'José Ángel Muñoz', popId: '0009314', category: 'Sénior', points: 6, wins: 2, losses: 1, ties: 0, position: 2 }
+  ]);
+  for (const [rows, error] of [
+    [[[], [], headers, ['Ana', '', '', 'siete']], /fila 4/],
+    [[['Liga Semanal'], [], headers, ['Ana', '', '', { t: 'e', v: 7, f: '1/0' }]], /celda D4.*#DIV\/0!/],
+    [[headers, ['Nota: sin resultados']], /no contiene jugadores/],
+    [[...Array.from({ length: 10 }, (_, i) => ['Mesa ' + i]), headers], /primeras 10 filas/]
+  ]) {
+    const rejected = await fileImport('replace', rows, 'xlsx', weeklyId);
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error, error);
+  }
+  assert.deepEqual(await weeklyScores(), players);
+});
+
+test('Sumar puntos combina nombres con acentos y espacios y confirma recargas; reemplazar no suma', async () => {
+  const first = workbookBuffer([['Jugador', 'Puntos'], ['Lucía Pérez', 4], ['Carlos Ruiz', 3]], 'xlsx');
+  const second = workbookBuffer([['Nombre jugador', 'Total puntos'], ['LUCIA   PEREZ', 3], ['Carlos Ruiz', 2]], 'xlsx');
+  const replace = await uploadBuffer('replace', first, { targetId: weeklyId });
+  assert.equal(replace.status, 201);
+  const original = await replace.json();
+  assert.match(original.fileHash, /^[a-f0-9]{64}$/);
+  const initial = await weeklyScores();
+
+  const duplicate = await uploadBuffer('accumulate', first, { targetId: weeklyId, forceDuplicate: 'false' });
+  assert.equal(duplicate.status, 409);
+  assert.deepEqual(await duplicate.json(), {
+    error: 'Este mismo archivo ya fue cargado en este torneo. Si quieres volver a sumar sus puntos, confirma la recarga.',
+    duplicateUpload: true, previousUpload: original
+  });
+  assert.deepEqual(await weeklyScores(), initial);
+  const history = await request('/admin/stores/' + storeId, 'GET', undefined, storeToken).then((res) => res.json());
+  assert.deepEqual(history.uploads.filter((entry) => entry.fileHash === original.fileHash), [original]);
+
+  assert.equal((await uploadBuffer('accumulate', second, { targetId: weeklyId })).status, 201);
+  assert.deepEqual((await weeklyScores()).map(({ name, points }) => [name, points]), [['LUCIA   PEREZ', 7], ['Carlos Ruiz', 5]]);
+  const repeated = await uploadBuffer('accumulate', first, { targetId: weeklyId, forceDuplicate: 'true' });
+  assert.equal(repeated.status, 201);
+  assert.equal((await repeated.json()).fileHash, original.fileHash);
+  assert.deepEqual((await weeklyScores()).map(({ points }) => points), [11, 8]);
+  assert.equal((await uploadBuffer('replace', first, { targetId: weeklyId })).status, 201);
+  assert.deepEqual(await weeklyScores(), initial);
 });
 
 test('El superadministrador crea tiendas y cuentas, y ve tablas sin código para soporte', async () => {
@@ -336,7 +406,7 @@ test('Los jugadores con y sin POP ID no se fusionan, aunque compartan nombre', a
   for (const initial of [[['Ana', '', 1], ['Ana', '001', 2]], [['Ana', '001', 2], ['Ana', '', 1]]]) {
     const [first, second] = initial;
     assert.equal((await fileImport('replace', [headers, first])).status, 201);
-    assert.equal((await fileImport('accumulate', [headers, second])).status, 201);
+    assert.equal((await uploadBuffer('accumulate', workbookBuffer([headers, second], 'xlsx'), { forceDuplicate: 'true' })).status, 201);
     assert.deepEqual((await importedPlayers()).map(({ popId, points }) => [popId, points]), [['001', 2], ['', 1]]);
   }
   const updates = [['Ana María', '001', 4], ['ANA', '', 3]];
