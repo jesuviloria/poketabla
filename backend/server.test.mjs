@@ -56,14 +56,14 @@ async function scores(code = 'PIKA2026') {
   return res.json();
 }
 
-function fileImport(mode, rows, format = 'xlsx') {
+function fileImport(mode, rows, format = 'xlsx', targetId = tourId) {
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Resultados');
   const file = XLSX.write(book, { type: 'buffer', bookType: format });
   const form = new FormData();
   form.set('mode', mode);
   form.set('file', new Blob([file]), 'resultados.' + format);
-  return request(importUrl, 'POST', form, storeToken);
+  return request('/admin/tournaments/' + targetId + '/import', 'POST', form, storeToken);
 }
 
 async function importedPlayers() {
@@ -295,4 +295,23 @@ test('La comparación de nombres conserva la eñe e ignora mayúsculas y tildes 
   assert.equal((await fileImport('accumulate', [headers, ['JOSE PEN\u0303A', 3], ['JOSE PENA', 5]])).status, 201);
   assert.deepEqual((await importedPlayers()).map(({ name, points }) => [name.normalize('NFC'), points]),
     [['JOSE PENA', 7], ['JOSE PEÑA', 4]]);
+});
+
+test('Dos torneos con el mismo nombre tienen IDs distintos y reciben sus propias cargas', async () => {
+  const endpoint = '/admin/stores/' + storeId;
+  const name = 'Liga con nombre compartido';
+  const ids = [];
+  for (let i = 1; i <= 2; i++) {
+    const created = await request(endpoint + '/tournaments', 'PUT', { name, active: true }, storeToken);
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    ids.push(id);
+    assert.equal((await fileImport('replace', [['Jugador', 'Puntos'], ['Jugador ' + i, i]], 'xlsx', id)).status, 201);
+  }
+  assert.notEqual(ids[0], ids[1]);
+  const panel = await (await request(endpoint, 'GET', undefined, storeToken)).json();
+  assert.deepEqual(panel.tournaments.filter((t) => t.name === name).map((t) => t.id), ids);
+  const support = await (await request('/superadmin/stores/' + storeId + '/standings', 'GET', undefined, ownerToken)).json();
+  assert.deepEqual(support.tournaments.filter((t) => t.name === name).map((t) => [t.id, t.players[0].points]),
+    [[ids[0], 1], [ids[1], 2]]);
 });
