@@ -66,7 +66,9 @@ export const routes: Routes = [
     </header>
     <main><router-outlet /></main>
     <p-toast position="bottom-right" />
-    <p-confirmdialog [style]="{ width: 'min(92vw, 480px)' }" />
+    <p-confirmdialog [style]="{ width: 'min(92vw, 480px)' }">
+      <ng-template #message let-confirmation><p>{{ confirmation.message }}</p></ng-template>
+    </p-confirmdialog>
     <footer><div class="wrap row between"><strong>PokeTabla</strong><span>Plataforma independiente de torneos Pokémon TCG</span></div></footer>
   `,
   styles: `

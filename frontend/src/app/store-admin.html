@@ -6,7 +6,7 @@
       <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
     @if (panel()?.store; as store) {
       @if (store.active) {
-        <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="store.code">Ver clasificación publicada</a>
+        <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
       }
     }
   </div>
@@ -25,7 +25,7 @@
     <div class="grid">
       <section class="panel stack">
         <h2>Torneos</h2>
-        <form class="stack" (ngSubmit)="saveTournament()">
+        <form class="stack" #tournamentForm="ngForm" (ngSubmit)="saveTournament(tournamentForm)">
           <div class="field">
             <label for="tournament-name">{{ editing.id ? 'Editar nombre' : 'Nombre del nuevo torneo' }}</label>
             <input #tournamentNameInput pInputText id="tournament-name" name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
@@ -58,17 +58,17 @@
           <form class="stack" (ngSubmit)="importFile(fileInput)">
             <div class="field">
               <label for="upload-tournament">Torneo</label>
-              <p-select inputId="upload-tournament" name="target" [(ngModel)]="target" [options]="tournamentOptions()"
-                optionLabel="label" optionValue="id" appendTo="body" required />
+              <p-select inputId="upload-tournament" name="target" [(ngModel)]="selectedTournamentId" [options]="tournamentOptions()"
+                optionLabel="label" optionValue="id" appendTo="body" [disabled]="busy()" required />
             </div>
             <div class="field">
               <label for="upload-mode">Modo de actualización</label>
               <p-select inputId="upload-mode" name="mode" [(ngModel)]="mode" [options]="modes"
-                optionLabel="label" optionValue="value" appendTo="body" />
+                optionLabel="label" optionValue="value" appendTo="body" [disabled]="busy()" />
               <small>{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
             </div>
             <div class="file-picker">
-              <p id="file-help">La primera fila debe incluir <strong>Jugador</strong> y <strong>Puntos</strong>.</p>
+              <p id="file-help">Incluye las columnas <strong>Jugador</strong> y <strong>Puntos</strong> entre las primeras 10 filas con contenido.</p>
               <input #fileInput id="score-file" type="file" hidden accept=".xlsx,.xls,.csv" (change)="selectFile(fileInput)" />
               <button pButton outlined type="button" aria-describedby="file-help file-name" (click)="fileInput.click()" [disabled]="busy()">Seleccionar archivo</button>
               <p id="file-name" aria-live="polite">{{ file()?.name ?? 'Ningún archivo seleccionado' }}</p>
@@ -77,10 +77,15 @@
               <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
             }
             <div class="row">
-              <p-button type="submit" label="Subir resultados" icon="pi pi-upload" [disabled]="busy() || !target || !file()" />
-              <p-button label="Descargar plantilla Excel" icon="pi pi-download" variant="text" (onClick)="download()" [disabled]="busy() || !target" />
+              <p-button type="submit" label="Subir resultados" icon="pi pi-upload" [disabled]="busy() || !selectedTournamentId || !file()" />
+              <p-button label="Descargar plantilla Excel" icon="pi pi-download" variant="text" (onClick)="download()" [disabled]="busy() || !selectedTournamentId" />
             </div>
           </form>
+          @if (selectedTournament()?.active) {
+            <div><p-button label="Ver clasificación publicada" [outlined]="true" (onClick)="viewStandings()" [disabled]="busy()" /></div>
+          } @else if (selectedTournament()) {
+            <p class="subtitle">Activa el torneo para consultar su clasificación publicada.</p>
+          }
         } @else { <p class="empty">Primero crea un torneo para descargar la plantilla y subir resultados.</p> }
       </section>
     </div>

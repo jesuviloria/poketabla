@@ -1,8 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { FormsModule, NgForm } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -33,6 +35,8 @@ const accessNotices = new Map([
 export class StoreAdmin {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly confirmation = inject(ConfirmationService);
   private readonly tournamentNameInput = viewChild<ElementRef<HTMLInputElement>>('tournamentNameInput');
   readonly owner = this.api.currentUser()?.role === 'SUPER_ADMIN';
@@ -59,7 +63,7 @@ export class StoreAdmin {
   readonly uploadFeedback = signal<Feedback | null>(null);
   readonly file = signal<File | null>(null);
   editing: { id?: string; name: string; active: boolean } = { name: '', active: true };
-  target = '';
+  selectedTournamentId = '';
   mode: Upload['mode'] = 'replace';
 
   constructor() {
@@ -71,7 +75,7 @@ export class StoreAdmin {
       this.file.set(null);
       this.pageFeedback.set(null);
       this.uploadFeedback.set(null);
-      this.target = '';
+      this.selectedTournamentId = '';
       this.mode = 'replace';
       this.edit();
       if (this.id) void this.run(async (revision) => { await this.load(revision); });
@@ -83,7 +87,7 @@ export class StoreAdmin {
     const data = await this.api.request<StorePanel>('GET', this.endpoint);
     if (revision !== this.revision) return false;
     this.panel.set(data);
-    if (!this.target) this.target = data.tournaments[0]?.id ?? '';
+    if (!this.selectedTournamentId) this.selectedTournamentId = data.tournaments[0]?.id ?? '';
     return true;
   }
 
@@ -114,12 +118,19 @@ export class StoreAdmin {
       ? tournament.name + ' · ID: ' + tournament.id : tournament.name;
   }
 
-  saveTournament() {
+  selectedTournament() {
+    return this.panel()?.tournaments.find((t) => t.id === this.selectedTournamentId);
+  }
+
+  saveTournament(form: NgForm) {
     if (!this.editing.name.trim()) return;
     void this.run(async (revision) => {
-      await this.api.request('PUT', this.endpoint + '/tournaments', this.editing);
+      const creating = !this.editing.id;
+      const tournament = await this.api.request<Tournament>('PUT', this.endpoint + '/tournaments', this.editing);
       if (revision !== this.revision) return;
+      if (creating) this.selectedTournamentId = tournament.id;
       this.edit();
+      form.resetForm({ tournamentName: '', tournamentActive: true });
       if (await this.load(revision)) return 'Torneo guardado.';
     }, this.tournamentFeedback);
   }
@@ -143,7 +154,7 @@ export class StoreAdmin {
       acceptButtonProps: { label: 'Regenerar' },
       rejectButtonProps: { label: 'Cancelar', outlined: true, severity: 'secondary' },
       accept: () => {
-        if (current !== this.revision) return;
+        if (current !== this.revision || this.destroyRef.destroyed) return;
         void this.run(async (revision) => {
           await this.api.request('POST', this.endpoint + '/code');
           if (await this.load(revision)) return 'Nuevo código generado.';
@@ -153,17 +164,46 @@ export class StoreAdmin {
   }
 
   download() {
-    void this.run(() => this.api.download('/admin/tournaments/' + this.target + '/template'), this.uploadFeedback);
+    void this.run(() => this.api.download('/admin/tournaments/' + this.selectedTournamentId + '/template'), this.uploadFeedback);
+  }
+
+  viewStandings() {
+    const store = this.panel()?.store;
+    const tournament = this.selectedTournament();
+    if (!store || !tournament?.active) return;
+    void this.router.navigate(['/tienda', store.id], {
+      queryParams: { torneo: tournament.id }, info: { storeId: store.id, code: store.code }
+    });
   }
 
   importFile(input: HTMLInputElement) {
     const file = this.file();
-    if (!file || !this.target) return;
+    const tournament = this.selectedTournament();
+    if (!file || !tournament) return;
     void this.run(async (revision) => {
       const body = new FormData();
       body.set('mode', this.mode);
       body.set('file', file);
-      const entry = await this.api.request<Upload>('POST', '/admin/tournaments/' + this.target + '/import', body);
+      const url = '/admin/tournaments/' + tournament.id + '/import';
+      let entry: Upload;
+      try {
+        entry = await this.api.request<Upload>('POST', url, body);
+      } catch (error) {
+        if (revision !== this.revision) return;
+        if (!(error instanceof HttpErrorResponse) || error.status !== 409 || error.error?.duplicateUpload !== true) throw error;
+        const confirmed = await new Promise<boolean>((resolve) => this.confirmation.confirm({
+          header: 'Confirmar recarga de puntos',
+          message: file.name + ' · ' + this.tournamentLabel(tournament) + '. ' + errorText(error),
+          acceptButtonProps: { label: 'Volver a sumar de todas formas' },
+          rejectButtonProps: { label: 'Cancelar', outlined: true, severity: 'secondary' },
+          defaultFocus: 'reject',
+          accept: () => resolve(true),
+          reject: () => resolve(false)
+        }));
+        if (!confirmed || revision !== this.revision || this.destroyRef.destroyed) return;
+        body.set('forceDuplicate', 'true');
+        entry = await this.api.request<Upload>('POST', url, body);
+      }
       if (revision !== this.revision) return;
       this.file.set(null);
       input.value = '';

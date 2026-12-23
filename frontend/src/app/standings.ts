@@ -188,12 +188,16 @@ export class Standings {
     this.code = '';
     this.search.set('');
     this.selected.set(0);
-    const preview = this.router.currentNavigation()?.extras.info;
-    const previewCode = !this.support && this.api.currentUser() && typeof preview === 'string' ? preview : '';
+    const info = this.router.currentNavigation()?.extras.info;
+    if (!this.support && this.api.currentUser() && typeof info === 'object' && info && 'storeId' in info && info.storeId === id
+        && 'code' in info && typeof info.code === 'string') {
+      this.gate.set(false);
+      void this.load(info.code, 'preview');
+      return;
+    }
     const savedCode = this.support ? null : sessionStorage.getItem(storeCode(id));
-    this.gate.set(!this.support && !previewCode && !savedCode);
-    if (previewCode) void this.load(previewCode, 'preview');
-    else if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
+    this.gate.set(!this.support && !savedCode);
+    if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
   }
 
   unlock() {
@@ -214,7 +218,8 @@ export class Standings {
       if (revision !== this.revision) return;
       if (!this.support && source !== 'preview') sessionStorage.setItem(storeCode(id), code);
       this.view.set(view);
-      this.selected.set(0);
+      const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
+      this.selected.set(Math.max(0, view.tournaments.findIndex((tournament) => tournament.id === tournamentId)));
       this.gate.set(false);
     } catch (error) {
       if (revision !== this.revision) return;
