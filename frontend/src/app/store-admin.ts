@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -13,6 +13,8 @@ import { firstValueFrom, map } from 'rxjs';
 import { Api, errorText, StorePanel, Tournament, Upload } from './api';
 import { Confirm } from './confirm';
 
+interface Feedback { message: string; error: boolean; }
+
 const accessNotices = new Map([
   ['superadmin', 'No tienes permiso para acceder al panel de Super Administrador.'],
   ['tienda', 'No tienes permiso para administrar esta tienda.']
@@ -24,12 +26,20 @@ const accessNotices = new Map([
   template: `
     <div class="wrap page">
       @if (owner) { <a mat-button routerLink="/superadmin">← Administración general</a> }
-      <div><p class="eyebrow">Administración de tienda</p>
-        <h1 class="page-title">{{ panel()?.store?.name ?? 'Panel de tienda' }}</h1>
-        <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
+      <div class="row between">
+        <div><p class="eyebrow">Administración de tienda</p>
+          <h1 class="page-title">{{ panel()?.store?.name ?? 'Panel de tienda' }}</h1>
+          <p class="subtitle">Administra tus torneos y publica nuevos resultados.</p></div>
+        @if (panel()?.store; as store) {
+          @if (store.active) {
+            <a mat-stroked-button [routerLink]="['/tienda', store.id]" [info]="store.code">Ver clasificación publicada</a>
+          }
+        }
+      </div>
       @if (accessNotice(); as message) { <p class="status" role="status">{{ message }}</p> }
-      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-      @if (notice()) { <p class="status" role="status">{{ notice() }}</p> }
+      @if (pageFeedback(); as feedback) {
+        <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+      }
       @if (panel(); as data) {
         <section class="panel row between">
           <div><h2>Código de acceso</h2><p class="subtitle">Compártelo solo con quienes puedan ver las tablas de {{ data.store.city }}.</p></div>
@@ -43,13 +53,16 @@ const accessNotices = new Map([
             <form class="stack" (ngSubmit)="saveTournament()">
               <mat-form-field appearance="outline">
                 <mat-label>{{ editing.id ? 'Editar nombre' : 'Nombre del nuevo torneo' }}</mat-label>
-                <input matInput name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
+                <input #tournamentNameInput matInput name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
               </mat-form-field>
               <mat-slide-toggle name="tournamentActive" [(ngModel)]="editing.active">Torneo activo</mat-slide-toggle>
               <div class="row">
                 <button mat-flat-button [disabled]="busy() || !editing.name.trim()">{{ editing.id ? 'Guardar cambios' : 'Crear torneo' }}</button>
                 @if (editing.id) { <button mat-button type="button" (click)="edit()">Cancelar edición</button> }
               </div>
+              @if (tournamentFeedback(); as feedback) {
+                <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+              }
             </form>
             @for (tournament of data.tournaments; track tournament.id) {
               <div class="list-row row between">
@@ -59,8 +72,8 @@ const accessNotices = new Map([
               </div>
             } @empty { <p class="empty">Crea un torneo para empezar.</p> }
           </section>
-          <section class="panel stack">
-            <div><h2>Subir Excel</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
+          <section class="panel stack upload">
+            <div><h2>Subir Excel o CSV</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
             @if (data.tournaments.length) {
               <form class="stack" (ngSubmit)="importFile(fileInput)">
                 <mat-form-field appearance="outline"><mat-label>Torneo</mat-label>
@@ -77,8 +90,15 @@ const accessNotices = new Map([
                   </mat-select>
                 </mat-form-field>
                 <p class="subtitle">{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</p>
-                <label for="score-file">Archivo de resultados</label>
-                <input #fileInput id="score-file" type="file" accept=".xlsx,.xls,.csv" (change)="file.set(fileInput.files?.item(0) ?? null)" />
+                <div class="file-picker">
+                  <p id="file-help">La primera fila debe incluir <strong>Jugador</strong> y <strong>Puntos</strong>.</p>
+                  <input #fileInput id="score-file" type="file" hidden accept=".xlsx,.xls,.csv" (change)="selectFile(fileInput)" />
+                  <button mat-stroked-button type="button" aria-describedby="file-help file-name" (click)="fileInput.click()" [disabled]="busy()">Seleccionar archivo</button>
+                  <p id="file-name" aria-live="polite">{{ file()?.name ?? 'Ningún archivo seleccionado' }}</p>
+                </div>
+                @if (uploadFeedback(); as feedback) {
+                  <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+                }
                 <div class="row">
                   <button mat-flat-button [disabled]="busy() || !target || !file()">Subir resultados</button>
                   <button mat-button type="button" (click)="download()" [disabled]="busy() || !target">Descargar plantilla Excel</button>
@@ -96,15 +116,22 @@ const accessNotices = new Map([
             </div>
           } @empty { <p class="empty">Aún no se han cargado resultados.</p> }
         </section>
-      } @else if (!error()) { <p role="status">Cargando el panel…</p> }
+      } @else if (!pageFeedback()) { <p role="status">Cargando el panel…</p> }
     </div>
   `,
-  styles: `input[type=file] { max-width: 100%; } .list-row strong { overflow-wrap: anywhere; }`
+  styles: `
+    .upload, .upload form, .upload mat-form-field { min-width: 0; max-width: 100%; }
+    .file-picker { display: grid; gap: 8px; justify-items: start; }
+    .file-picker button { min-height: 44px; }
+    #file-name { color: var(--muted); overflow-wrap: anywhere; }
+    .list-row strong { overflow-wrap: anywhere; }
+  `
 })
 export class StoreAdmin {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
   private readonly dialog = inject(MatDialog);
+  private readonly tournamentNameInput = viewChild<ElementRef<HTMLInputElement>>('tournamentNameInput');
   readonly owner = this.api.currentUser()?.role === 'SUPER_ADMIN';
   readonly accessNotice = toSignal(this.route.queryParamMap.pipe(map((params) => accessNotices.get(params.get('aviso') ?? ''))));
   private id = '';
@@ -117,8 +144,9 @@ export class StoreAdmin {
     return counts;
   });
   readonly busy = signal(false);
-  readonly error = signal('');
-  readonly notice = signal('');
+  readonly pageFeedback = signal<Feedback | null>(null);
+  readonly tournamentFeedback = signal<Feedback | null>(null);
+  readonly uploadFeedback = signal<Feedback | null>(null);
   readonly file = signal<File | null>(null);
   editing: { id?: string; name: string; active: boolean } = { name: '', active: true };
   target = '';
@@ -131,11 +159,13 @@ export class StoreAdmin {
       this.panel.set(null);
       this.busy.set(false);
       this.file.set(null);
+      this.pageFeedback.set(null);
+      this.uploadFeedback.set(null);
       this.target = '';
       this.mode = 'replace';
       this.edit();
       if (this.id) void this.run(async (revision) => { await this.load(revision); });
-      else this.error.set('Selecciona una tienda desde la administración general.');
+      else this.pageFeedback.set({ error: true, message: 'Selecciona una tienda desde la administración general.' });
     });
   }
 
@@ -148,9 +178,20 @@ export class StoreAdmin {
   }
 
   edit(tournament?: Tournament) {
+    this.tournamentFeedback.set(null);
     this.editing = tournament
       ? { id: tournament.id, name: tournament.name, active: tournament.active }
       : { name: '', active: true };
+    if (tournament) {
+      const input = this.tournamentNameInput()?.nativeElement;
+      input?.focus({ preventScroll: true });
+      input?.form?.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  selectFile(input: HTMLInputElement) {
+    this.file.set(input.files?.item(0) ?? null);
+    this.uploadFeedback.set(null);
   }
 
   tournamentName(id: string) {
@@ -169,17 +210,17 @@ export class StoreAdmin {
       await this.api.request('PUT', this.endpoint + '/tournaments', this.editing);
       if (revision !== this.revision) return;
       this.edit();
-      if (await this.load(revision)) this.notice.set('Torneo guardado.');
-    });
+      if (await this.load(revision)) return 'Torneo guardado.';
+    }, this.tournamentFeedback);
   }
 
   copy(code: string) {
     void this.run(async (revision) => {
-      try {
-        await navigator.clipboard.writeText(code);
-        if (revision === this.revision) this.notice.set('Código copiado.');
-      } catch {
-        if (revision === this.revision) this.error.set('No se pudo copiar el código. Puedes seleccionarlo y copiarlo manualmente.');
+      try { await navigator.clipboard.writeText(code); return 'Código copiado.'; }
+      catch {
+        if (revision === this.revision) {
+          this.pageFeedback.set({ error: true, message: 'No se pudo copiar el código. Puedes seleccionarlo y copiarlo manualmente.' });
+        }
       }
     });
   }
@@ -191,12 +232,12 @@ export class StoreAdmin {
     } }).afterClosed());
     if (confirmed && current === this.revision) await this.run(async (revision) => {
       await this.api.request('POST', this.endpoint + '/code');
-      if (revision === this.revision && await this.load(revision)) this.notice.set('Nuevo código generado.');
+      if (revision === this.revision && await this.load(revision)) return 'Nuevo código generado.';
     });
   }
 
   download() {
-    void this.run(() => this.api.download('/admin/tournaments/' + this.target + '/template'));
+    void this.run(() => this.api.download('/admin/tournaments/' + this.target + '/template'), this.uploadFeedback);
   }
 
   importFile(input: HTMLInputElement) {
@@ -210,18 +251,21 @@ export class StoreAdmin {
       if (revision !== this.revision) return;
       this.file.set(null);
       input.value = '';
-      if (await this.load(revision)) this.notice.set('Tabla actualizada · ' + entry.rows + ' filas procesadas.');
-    });
+      if (!await this.load(revision)) return;
+      return 'Tabla actualizada · ' + (entry.rows === 1 ? '1 fila procesada.' : entry.rows + ' filas procesadas.');
+    }, this.uploadFeedback);
   }
 
-  private async run(action: (revision: number) => Promise<void>) {
+  private async run(action: (revision: number) => Promise<string | void>, feedback = this.pageFeedback) {
     if (this.busy()) return;
     const revision = this.revision;
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
-    try { await action(revision); }
-    catch (error) { if (revision === this.revision) this.error.set(errorText(error)); }
+    feedback.set(null);
+    try {
+      const message = await action(revision);
+      if (revision === this.revision && message) feedback.set({ error: false, message });
+    }
+    catch (error) { if (revision === this.revision) feedback.set({ error: true, message: errorText(error) }); }
     finally { if (revision === this.revision) this.busy.set(false); }
   }
 }

@@ -1,6 +1,8 @@
+import { isUtf8 } from 'node:buffer';
 import XLSX from 'xlsx';
 
 const maxRows = 5000;
+const utf8Bom = Buffer.from([0xef, 0xbb, 0xbf]);
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 const header = (value) => fold(value).replace(/[^a-z0-9]/g, '');
 const playerNameKey = (name) => name.trim().toLowerCase().normalize('NFD')
@@ -16,10 +18,12 @@ const fields = {
 };
 const statFields = ['wins', 'losses', 'ties', 'points'];
 
-export function readPlayers(buffer) {
+export function readPlayers(buffer, extension) {
   let sheet, rows;
   try {
-    const book = XLSX.read(buffer, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
+    const input = extension === '.csv' && !buffer.subarray(0, utf8Bom.length).equals(utf8Bom) && isUtf8(buffer)
+      ? Buffer.concat([utf8Bom, buffer]) : buffer;
+    const book = XLSX.read(input, { type: 'buffer', raw: true, sheetRows: maxRows + 2, sheets: 0 });
     sheet = book.Sheets[book.SheetNames[0]];
     rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true });
   } catch {

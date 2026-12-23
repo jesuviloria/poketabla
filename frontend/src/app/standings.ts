@@ -8,13 +8,13 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTabsModule } from '@angular/material/tabs';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, errorText, Player, StandingsView, storeCode } from './api';
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 @Component({
-  imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatInputModule, MatSortModule, MatTableModule, MatTabsModule],
+  imports: [RouterLink, FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSortModule, MatTableModule, MatTabsModule],
   template: `
     <div class="wrap page">
       <a mat-button [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
@@ -51,21 +51,24 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
               }
             </mat-tab-group>
             @if (data.tournaments[selected()].players.length) {
-              <div class="scroll">
-                <mat-form-field appearance="outline">
-                  <mat-label>Buscar jugador</mat-label>
-                  <input matInput (input)="filter($event)" [value]="search()" placeholder="Nombre, POP ID o categoría" />
-                </mat-form-field>
+              <mat-form-field class="search" appearance="outline">
+                <mat-label>Buscar jugador</mat-label>
+                <input matInput (input)="filter($event)" [value]="search()" placeholder="Nombre, POP ID o categoría" />
+              </mat-form-field>
+              <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
+              <div class="scroll table-wrap" role="region" aria-label="Resultados" aria-describedby="standings-swipe-hint" tabindex="0">
                 <table mat-table [dataSource]="table" matSort matSortActive="position" matSortDirection="asc" aria-label="Tabla de posiciones">
                   @for (column of columns; track column.key) {
                     <ng-container [matColumnDef]="column.key">
-                      <th mat-header-cell *matHeaderCellDef mat-sort-header>{{ column.label }}</th>
+                      <th mat-header-cell *matHeaderCellDef mat-sort-header [sortActionDescription]="'Ordenar por ' + column.label">
+                        {{ column.key === 'position' ? '#' : column.label }}
+                      </th>
                       <td mat-cell *matCellDef="let player">{{ player[column.key] === '' ? '—' : player[column.key] }}</td>
                     </ng-container>
                   }
                   <tr mat-header-row *matHeaderRowDef="columnKeys"></tr>
                   <tr mat-row *matRowDef="let row; columns: columnKeys;"></tr>
-                  <tr *matNoDataRow><td [attr.colspan]="columnKeys.length" class="no-results">No hay jugadores que coincidan con la búsqueda.</td></tr>
+                  <tr *matNoDataRow><td [attr.colspan]="columnKeys.length" class="no-results"><p>No hay jugadores que coincidan con la búsqueda.</p></td></tr>
                 </table>
               </div>
             } @else { <p class="empty">Todavía no hay resultados en este torneo.</p> }
@@ -74,29 +77,48 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu
       } @else { <p role="status">Cargando clasificaciones…</p> }
     </div>
   `,
-  styles: `.gate { max-width: 520px; } table { min-width: 760px; } .no-results { padding: 22px 12px; }`
+  styles: `
+    .page, .panel, mat-tab-group, .table-wrap { min-width: 0; max-width: 100%; }
+    .gate { max-width: 520px; }
+    .search { width: min(100%, 300px); }
+    .swipe-hint { display: none; color: var(--muted); font-size: .82rem; }
+    table { min-width: 760px; }
+    .no-results { padding: 22px 12px; }
+    @media (max-width: 560px) {
+      .swipe-hint { display: block; }
+      table { table-layout: fixed; }
+      th, td { padding-inline: 6px; overflow-wrap: anywhere; }
+      .mat-column-position { width: 44px; }
+      .mat-column-name { width: 130px; }
+      .mat-column-points { width: 76px; white-space: nowrap; }
+      .no-results p { max-width: 25ch; }
+    }
+  `
 })
 export class Standings {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(Api);
   private readonly sort = viewChild(MatSort);
+  private readonly router = inject(Router);
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
-  readonly storeId = signal('');
   readonly view = signal<StandingsView | null>(null);
+  readonly error = signal('');
+  readonly storeId = signal('');
   readonly gate = signal(false);
   readonly savedCodeRejected = signal(false);
   readonly busy = signal(false);
-  readonly error = signal('');
   readonly selected = signal(0);
   readonly search = signal('');
+  code = '';
   readonly table = new MatTableDataSource<Player>([]);
   readonly columns: { key: keyof Player; label: string }[] = [
-    { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'popId', label: 'POP ID' },
+    { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
+    { key: 'popId', label: 'POP ID' },
     { key: 'category', label: 'Categoría' }, { key: 'wins', label: 'Victorias' }, { key: 'ties', label: 'Empates' },
-    { key: 'losses', label: 'Derrotas' }, { key: 'points', label: 'Puntos' }
+    { key: 'losses', label: 'Derrotas' }
   ];
   readonly columnKeys = this.columns.map((column) => column.key);
-  code = '';
+
   private revision = 0;
 
   constructor() {
@@ -116,17 +138,20 @@ export class Standings {
     this.search.set('');
     this.table.filter = '';
     this.select(0);
+    const preview = this.router.currentNavigation()?.extras.info;
+    const previewCode = !this.support && this.api.currentUser() && typeof preview === 'string' ? preview : '';
     const savedCode = this.support ? null : sessionStorage.getItem(storeCode(id));
-    this.gate.set(!this.support && !savedCode);
-    if (this.support || savedCode) void this.load(savedCode ?? '', Boolean(savedCode));
+    this.gate.set(!this.support && !previewCode && !savedCode);
+    if (previewCode) void this.load(previewCode, 'preview');
+    else if (this.support || savedCode) void this.load(savedCode ?? '', 'saved');
   }
 
   unlock() {
     const code = this.code.trim();
-    if (!this.busy() && code) void this.load(code, false);
+    if (!this.busy() && code) void this.load(code, 'entered');
   }
 
-  private async load(code: string, fromStorage: boolean) {
+  private async load(code: string, source: 'saved' | 'entered' | 'preview') {
     const id = this.storeId();
     const pathId = encodeURIComponent(id);
     const revision = this.revision;
@@ -137,20 +162,20 @@ export class Standings {
         ? await this.api.request<StandingsView>('GET', '/superadmin/stores/' + pathId + '/standings')
         : await this.api.request<StandingsView>('POST', '/stores/' + pathId + '/standings', { code });
       if (revision !== this.revision) return;
-      if (!this.support) sessionStorage.setItem(storeCode(id), code);
+      if (!this.support && source !== 'preview') sessionStorage.setItem(storeCode(id), code);
       this.view.set(view);
       this.select(0);
       this.gate.set(false);
     } catch (error) {
       if (revision !== this.revision) return;
-      if (!this.support && fromStorage && error instanceof HttpErrorResponse && error.status === 403) {
+      if (!this.support && source === 'saved' && error instanceof HttpErrorResponse && error.status === 403) {
         if (sessionStorage.getItem(storeCode(id)) === code) sessionStorage.removeItem(storeCode(id));
         this.savedCodeRejected.set(true);
         this.gate.set(true);
       } else {
         this.error.set(errorText(error));
-        if (!this.support && fromStorage) {
-          this.code = code;
+        if (!this.support && source !== 'entered') {
+          if (source === 'saved') this.code = code;
           this.gate.set(true);
         }
       }

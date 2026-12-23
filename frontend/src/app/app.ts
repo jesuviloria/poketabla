@@ -78,6 +78,7 @@ export const routes: Routes = [
     .nav-links [mat-stroked-button] { border-color: #57647b; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; padding: 22px 0; }
     footer strong { color: var(--ink); }
+    @media (max-width: 560px) { .brand { min-height: 44px; } }
   `
 })
 export class App {
