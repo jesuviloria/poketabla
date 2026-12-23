@@ -26,7 +26,7 @@ import { StoreAccessForm } from './directory';
           @if (storeName()) { <p class="eyebrow">{{ storeName() }}</p> }
           <h1 id="access-title" class="page-title">Ingresa el código</h1>
           <p>Usa el código que te compartió la tienda para consultar sus clasificaciones.</p>
-          <pt-store-access-form [storeId]="id()" (unlocked)="show($event)" />
+          <pt-store-access-form [storeId]="id()" (unlocked)="show($event)" (storeUnavailable)="showUnavailable($event)" />
           <a mat-button routerLink="/">Volver al directorio</a>
         </section>
       } @else if (view(); as data) {
@@ -162,6 +162,11 @@ export class Standings {
     this.locked.set(false);
     this.view.set(view);
     this.select(0);
+  }
+
+  showUnavailable(message: string) {
+    this.locked.set(false);
+    this.error.set(message);
   }
 
   select(index: number) {
