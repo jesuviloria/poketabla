@@ -67,7 +67,7 @@ export function storeAdminRoutes(db, auth) {
       uploads: req.snapshot.uploads.filter((entry) => entry.storeId === req.store.id).toReversed() });
   });
   router.post('/stores/:id/code', storeScope, async (req, res) => {
-    const code = newCode();
+    const code = newCode(req.store.name);
     await updateStore(req, (_draft, store) => { store.code = code; });
     res.json({ code });
   });

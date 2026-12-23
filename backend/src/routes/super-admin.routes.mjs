@@ -35,7 +35,7 @@ export function superAdminRoutes(db, auth, sendWelcomeEmail) {
     const location = storeLocationChanges(body);
     if (typeof active !== 'boolean') throw fail(400, 'Selecciona el estado de la tienda.');
     const store = await updateAsOwner(req, (draft) => {
-      const item = id ? draft.stores.find((s) => s.id === id) : { id: randomUUID(), code: newCode() };
+      const item = id ? draft.stores.find((s) => s.id === id) : { id: randomUUID(), code: newCode(name) };
       if (!item) throw fail(404, 'No se encontró la tienda.');
       const updated = { ...item, ...location };
       if (Boolean(updated.country) !== Boolean(updated.countryCode) ||
