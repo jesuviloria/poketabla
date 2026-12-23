@@ -79,11 +79,16 @@ export function authRoutes(db, secret, auth) {
     const { token, newPassword } = req.body ?? {};
     if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalidReset();
     const digest = resetTokenHash(token);
-    if (!resetUser(await db.read(), digest)) throw invalidReset();
+    const recipient = resetUser(await db.read(), digest);
+    if (!recipient) throw invalidReset();
+    const currentHash = recipient.hash;
     const hash = await hashPassword(newPassword);
+    if (await bcrypt.compare(newPassword, currentHash)) {
+      throw fail(400, 'La nueva contraseña debe ser diferente a la contraseña actual.');
+    }
     await db.update((draft) => {
       const user = resetUser(draft, digest);
-      if (!user) throw invalidReset();
+      if (!user || user.hash !== currentHash) throw invalidReset();
       user.hash = hash;
       user.mustChangePassword = false;
       user.version++;

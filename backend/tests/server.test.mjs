@@ -570,6 +570,10 @@ test('La recuperación de contraseña no revela cuentas y usa enlaces privados, 
   assert.ok(!persisted.includes(token));
   assert.match(JSON.parse(persisted).users.find((entry) => entry.id === id).passwordResetTokenHash, /^[a-f0-9]{64}$/);
   assert.equal((await reset(token, 'Corta')).status, 400);
+  const samePassword = await reset(token, account.password);
+  assert.equal(samePassword.status, 400);
+  assert.deepEqual(await samePassword.json(), { error: 'La nueva contraseña debe ser diferente a la contraseña actual.' });
+  assert.equal((await dashboardUser()).mustChangePassword, true);
   assert.equal((await reset(token)).status, 200);
   assert.equal((await reset(token)).status, 400);
   assert.equal((await request('/me', 'GET', undefined, temporary)).status, 401);
