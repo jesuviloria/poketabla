@@ -588,6 +588,19 @@ test('La recuperación de contraseña no revela cuentas y usa enlaces privados, 
   assert.ok(!JSON.stringify(audit).includes(token));
 });
 
+test('La solicitud de recuperación no modifica ni registra eventos para el superadministrador', async () => {
+  const before = await readFile(dbPath, 'utf8');
+  const owner = JSON.parse(before).users.find((user) => user.role === 'SUPER_ADMIN' && user.active);
+  assert.ok(owner);
+
+  const result = await request('/forgot-password', 'POST', { email: owner.email });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), {
+    message: 'Si el correo está registrado, se envió la solicitud al administrador general.'
+  });
+  assert.ok((await readFile(dbPath, 'utf8')) === before, 'No se debe modificar el estado ni la auditoría.');
+});
+
 test('Los torneos activos aparecen en el directorio y regenerar invalida el código anterior', async () => {
   const url = '/admin/stores/' + storeId;
   const created = await request(url + '/tournaments', 'PUT', { name: 'Nuevo torneo', active: true }, storeToken);

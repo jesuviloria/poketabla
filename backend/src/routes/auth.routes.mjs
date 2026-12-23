@@ -63,7 +63,7 @@ export function authRoutes(db, secret, auth) {
     const input = req.body?.email;
     const email = typeof input === 'string' ? input.trim().toLowerCase() : '';
     if (email && email.length <= 254) {
-      const eligible = (user) => user.active && user.email === email;
+      const eligible = (user) => user.active && user.role === 'STORE_ADMIN' && user.email === email;
       if ((await db.read()).users.some(eligible)) {
         await db.update((draft) => {
           const user = draft.users.find(eligible);
