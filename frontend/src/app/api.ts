@@ -1,0 +1,86 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+
+export interface Store { id: string; name: string; city: string; tournamentCount: number; }
+export interface ManagedStore { id: string; name: string; city: string; code: string; active: boolean; }
+export interface User {
+  id: string; name: string; email: string; active: boolean;
+  role: 'SUPER_ADMIN' | 'STORE_ADMIN'; storeId?: string;
+}
+export interface Player {
+  position: number; name: string; popId: string; category: string;
+  wins: number; ties: number; losses: number; points: number;
+}
+export interface Tournament { id: string; name: string; active: boolean; playerCount: number; }
+export interface StandingsView { store: Store; tournaments: (Tournament & { players: Player[] })[]; }
+export interface Upload {
+  id: string; tournamentId: string; filename: string; mode: 'replace' | 'accumulate'; rows: number; at: string;
+}
+export interface StorePanel { store: ManagedStore; tournaments: Tournament[]; uploads: Upload[]; }
+export interface Dashboard {
+  stores: ManagedStore[]; users: User[];
+  stats: { stores: number; tournaments: number; players: number; uploads: number };
+}
+interface Session { user: User; token: string; }
+const sessionKey = 'poketabla:session';
+function readSession(): Session | null {
+  try { return JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null'); }
+  catch { return null; }
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof HttpErrorResponse && typeof error.error?.error === 'string'
+    ? error.error.error : 'No se pudo completar la solicitud. Inténtalo de nuevo.';
+}
+
+export const storeCode = (id: string) => 'poketabla:code:' + id;
+
+@Injectable({ providedIn: 'root' })
+export class Api {
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly session = signal(readSession());
+  readonly currentUser = () => this.session()?.user;
+
+  async login(email: string, password: string) {
+    const session = await this.request<Session>('POST', '/login', { email, password });
+    sessionStorage.setItem(sessionKey, JSON.stringify(session));
+    this.session.set(session);
+    return session.user;
+  }
+
+  clear() {
+    sessionStorage.removeItem(sessionKey);
+    this.session.set(null);
+  }
+
+  async request<T>(method: string, url: string, body?: unknown): Promise<T> {
+    const token = this.session()?.token;
+    const headers = token ? { Authorization: 'Bearer ' + token } : undefined;
+    try { return await firstValueFrom(this.http.request<T>(method, '/api' + url, { body, headers })); }
+    catch (error) {
+      if (token && error instanceof HttpErrorResponse && error.status === 401 && url !== '/login') {
+        this.clear();
+        if (url !== '/admin/session') void this.router.navigateByUrl('/login');
+      }
+      throw error;
+    }
+  }
+
+  async download(url: string) {
+    const token = this.session()?.token;
+    const blob = await firstValueFrom(this.http.get('/api' + url, {
+      headers: token ? { Authorization: 'Bearer ' + token } : undefined, responseType: 'blob'
+    }));
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = 'plantilla-poketabla.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+}
+
+export const adminHome = (user: User) => user.role === 'SUPER_ADMIN' ? '/superadmin' : '/admin';

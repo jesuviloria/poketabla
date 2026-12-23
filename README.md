@@ -1,0 +1,44 @@
+# PokeTabla
+
+Clasificaciones privadas para torneos Pokémon TCG de varias tiendas. Angular y Angular Material para la interfaz en español; Express sirve la API y la aplicación en un solo puerto.
+
+## Probar localmente
+
+Se necesita Node.js 22.12+ (rama 22) o 24 y npm.
+
+```sh
+npm ci
+npm run build
+DEMO_MODE=true DATA_FILE=backend/data/demo.json node backend/server.mjs
+```
+
+Abre **http://localhost:3000**. En **Administración → Cuentas de prueba**, los botones rellenan el inicio de sesión del superadministrador o del administrador de PokeCenter Bogotá. Para probar la vista sin cuenta, selecciona una tienda en el directorio:
+
+| Tienda | Código de prueba |
+| --- | --- |
+| PokeCenter Bogotá | `PIKA2026` |
+| Liga Kanto Medellín | `CHAR2026` |
+| Arena Johto Cali | `MEW2026` |
+
+Los datos iniciales se crean una sola vez por archivo. No reutilices la base de demostración para datos reales.
+
+## Importar resultados
+
+En el panel de tienda, crea o elige un torneo y descarga su plantilla Excel. Edita la primera hoja y sube un archivo `.xlsx`, `.xls` o `.csv` (hasta 3 MB y 5.000 filas). La primera fila debe contener **Jugador** y **Puntos**. **POP ID**, **Categoría**, **Victorias**, **Empates** y **Derrotas** son opcionales; las estadísticas vacías valen cero. Para conservar ceros a la izquierda del POP ID en Excel, guárdalo como texto.
+
+- **Reemplazar tabla**: publica solo los jugadores del archivo.
+- **Sumar puntos**: acumula los puntos y resultados por POP ID o, cuando no se proporciona, por nombre. No vuelvas a subir el mismo archivo en este modo si ya se aplicó.
+
+## Uso con datos reales
+
+No habilites `DEMO_MODE`. Configura `JWT_SECRET` (secreto aleatorio de al menos 32 bytes), `OWNER_EMAIL` y `OWNER_PASSWORD` para crear el superadministrador la primera vez. Monta el archivo indicado por `DATA_FILE` (por defecto, `backend/data/poketabla.json`) en almacenamiento persistente y respáldalo. Ejecuta una sola instancia de Express con este almacén JSON. En un despliegue, usa HTTPS y configura `TRUST_PROXY_HOPS` solo si conoces la topología del proxy. `PORT` es opcional (por defecto, 3000). Con rutas relativas de datos, usa el comando anterior desde la raíz o indica una ruta absoluta.
+
+## Verificación
+
+```sh
+npm run typecheck
+npm run build
+npm test
+```
+
+Las pruebas levantan Express con su propia base temporal y comprueban el aislamiento entre tiendas, los dos roles, las importaciones, la plantilla, la persistencia y las rutas de Angular.
