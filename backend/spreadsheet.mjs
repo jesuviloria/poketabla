@@ -41,7 +41,7 @@ export function readPlayers(buffer) {
     }
     for (const key of statFields) {
       const raw = value(key);
-      if ((!raw && key === 'points') || (raw && !/^\d+$/.test(raw)) || Number(raw) > 1_000_000) {
+      if ((raw && !/^\d+$/.test(raw)) || Number(raw) > 1_000_000) {
         throw new Error('Los puntos y resultados deben ser enteros entre 0 y 1.000.000 (fila ' + rowNumber + ').');
       }
       player[key] = Number(raw);

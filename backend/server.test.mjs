@@ -252,3 +252,11 @@ test('La importación valida el número real de Excel, no el formato que se mues
   assert.equal(fractional.status, 400);
   assert.deepEqual(await importedPlayers(), before);
 });
+
+test('Una celda de Puntos vacía vale cero sin quitar el requisito de la columna', async () => {
+  const imported = await fileImport('replace', [['Jugador', 'Puntos', 'Victorias'], ['Ana', null, 1], ['Luis', ' ', 0]]);
+  assert.equal(imported.status, 201);
+  assert.deepEqual((await importedPlayers()).map(({ name, points, wins }) => [name, points, wins]),
+    [['Ana', 0, 1], ['Luis', 0, 0]]);
+  assert.equal((await fileImport('replace', [['Jugador', 'Victorias'], ['Ana', 1]])).status, 400);
+});
