@@ -274,3 +274,17 @@ test('Los jugadores con y sin POP ID no se fusionan, aunque compartan nombre', a
   assert.deepEqual((await importedPlayers()).map(({ name, popId, points }) => [name, popId, points]),
     [['Ana María', '001', 6], ['ANA', '', 4]]);
 });
+
+test('Las cargas de 5.000 jugadores acumulan resultados y detectan duplicados sin publicar cambios', async () => {
+  const headers = ['Jugador', 'POP ID', 'Puntos'];
+  const rows = Array.from({ length: 5000 }, (_, i) => ['Jugador ' + i, i % 2 ? 'POP-' + i : '', 1]);
+  assert.equal((await fileImport('replace', [headers, ...rows])).status, 201);
+  assert.equal((await fileImport('accumulate', [headers, ...rows.toReversed()])).status, 201);
+  const before = await importedPlayers();
+  assert.equal(before.length, 5000);
+  assert.ok(before.every(({ points }) => points === 2));
+  const duplicate = await fileImport('accumulate', [headers, rows[0], rows[0]]);
+  assert.equal(duplicate.status, 400);
+  assert.match((await duplicate.json()).error, /repetido/);
+  assert.deepEqual(await importedPlayers(), before);
+});

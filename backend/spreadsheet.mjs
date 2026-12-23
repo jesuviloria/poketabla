@@ -56,15 +56,22 @@ export function readPlayers(buffer) {
 export function mergePlayers(existing, incoming, accumulate) {
   const players = existing.map((player) => ({ ...player }));
   const seen = new Set();
+  const byPopId = new Map();
+  const byName = new Map();
+  const index = (player) => {
+    if (player.popId) byPopId.set(player.popId, player);
+    else byName.set(fold(player.name), player);
+  };
+  players.forEach(index);
   for (const row of incoming) {
-    const match = players.find((player) => row.popId
-      ? player.popId === row.popId : !player.popId && fold(player.name) === fold(row.name));
+    const match = row.popId ? byPopId.get(row.popId) : byName.get(fold(row.name));
     if (match && (!accumulate || seen.has(match))) {
       throw new Error('Hay un jugador repetido en el archivo: ' + row.name + '.');
     }
     if (!match) {
       const added = { ...row };
       players.push(added);
+      index(added);
       seen.add(added);
     } else {
       match.name = row.name;
