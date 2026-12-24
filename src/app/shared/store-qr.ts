@@ -3,6 +3,7 @@ import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { downloadPng } from './png-download';
 import { storeLink } from './store-link';
+import { storeQrPng } from './store-qr-png';
 
 @Component({
   selector: 'pt-store-qr',
@@ -43,8 +44,7 @@ export class StoreQr {
     this.failed.set(false);
     this.qr.set(null);
     try {
-      const { toDataURL } = await import('qrcode');
-      const data = await toDataURL(storeLink(storeId), { width: 512, margin: 4 });
+      const data = await storeQrPng(storeLink(storeId));
       if (this.storeId() === storeId) this.qr.set({ storeId, data });
     } catch {
       if (this.storeId() === storeId) this.failed.set(true);
