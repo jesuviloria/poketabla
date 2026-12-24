@@ -66,6 +66,10 @@
             <label for="tournament-season">Temporada (opcional)</label>
             <input pInputText id="tournament-season" name="tournamentSeason" [(ngModel)]="editing.season" placeholder="Ej. 2026-Q1" maxlength="40" />
           </div>
+          <div class="field">
+            <label for="tournament-date">Fecha del torneo (opcional)</label>
+            <input pInputText type="date" id="tournament-date" name="tournamentDate" [(ngModel)]="editing.date" [disabled]="busy()" />
+          </div>
           <div class="row">
             <p-toggleswitch inputId="tournament-active" name="tournamentActive" [(ngModel)]="editing.active" />
             <label for="tournament-active">Torneo activo</label>
@@ -86,7 +90,9 @@
         }
         @for (tournament of visibleTournaments(); track tournament.id) {
           <div class="item-row row between">
-            <div><strong>{{ tournamentLabel(tournament) }}</strong><p>{{ tournament.playerCount }} jugadores</p></div>
+            <div><strong>{{ tournamentLabel(tournament) }}</strong><p>{{ tournament.playerCount }} jugadores
+              @if (tournament.date) { · <time [attr.datetime]="tournament.date">{{ tournament.date | date:'mediumDate' }}</time> }
+            </p></div>
             <div class="row">
               <p-tag [severity]="tournament.active ? 'success' : 'secondary'" [value]="tournament.active ? 'Activo' : 'Inactivo'" />
               @if (tournament.season) { <p-tag class="break-word" severity="info" [value]="tournament.season" /> }
@@ -116,6 +122,12 @@
               <input pInputText id="upload-season" name="uploadSeason" [(ngModel)]="uploadSeason" placeholder="Ej. 2026-Q1"
                 maxlength="40" aria-describedby="upload-season-help" [disabled]="busy()" />
               <small id="upload-season-help">Si la dejas vacía, se conserva la temporada del torneo.</small>
+            </div>
+            <div class="field">
+              <label for="upload-date">Fecha del torneo (opcional)</label>
+              <input pInputText type="date" id="upload-date" name="uploadDate" [(ngModel)]="uploadDate"
+                aria-describedby="upload-date-help" [disabled]="busy()" />
+              <small id="upload-date-help">Si la dejas vacía, se usa la fecha de TOM si está disponible. De lo contrario, se conserva la fecha guardada.</small>
             </div>
             <div class="field">
               <label id="upload-mode-label" for="upload-mode">Modo de actualización</label>
