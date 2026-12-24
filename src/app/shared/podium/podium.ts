@@ -20,9 +20,9 @@ import { Player } from '../../core/models';
   `,
   styles: `
     :host { display: block; min-width: 0; }
-    .podium { border: 1px solid var(--line); border-radius: 16px; padding: clamp(12px, 3vw, 24px); background: #f8faff; }
+    .podium { border: 1px solid var(--line); border-radius: 16px; padding: clamp(12px, 3vw, 24px); background: var(--subtle-surface); }
     .podium h2 { text-align: center; margin-bottom: 16px; }
-    .podium h2 i { color: #805709; }
+    .podium h2 i { color: var(--gold-ink); }
     .podium-places { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: clamp(5px, 2vw, 16px); }
     [data-place="1"] { --metal-ink: #694800; --metal-base: #ffdf7b; --metal-bg: #fff3ca; }
