@@ -2,9 +2,19 @@
   <div class="row between">
     <div><p class="eyebrow">Superadministración</p><h1 class="page-title">Panel general</h1>
       <p class="subtitle">Gestiona tiendas, cuentas de administración y solicitudes de soporte.</p></div>
-    <a pButton outlined routerLink="/cambiar-contrasena">Cambiar contraseña</a>
+    <div class="row">
+      <p-button label="Descargar plantilla Excel" icon="pi pi-file-excel" [outlined]="true"
+        (onClick)="downloadExcelTemplate()" [disabled]="busy()" />
+      <a pButton outlined routerLink="/cambiar-contrasena">Cambiar contraseña</a>
+    </div>
   </div>
   @if (error() && !storeOpen() && !userOpen() && !resetUser()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (welcomeEmail(); as email) {
+    <p [class]="email.sent ? 'status' : 'error'" role="status">
+      @if (email.sent) { Resend aceptó el correo de bienvenida. }
+      @else { La cuenta se creó, pero no se envió el correo de bienvenida. {{ email.reason }} }
+    </p>
+  }
   <p-toast key="store-code" position="bottom-right">
     <ng-template #message let-message>
       <div class="row">

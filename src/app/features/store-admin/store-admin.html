@@ -9,6 +9,8 @@
       @if (panel()?.store; as store) {
         @if (store.active) {
           <a pButton outlined [routerLink]="['/tienda', store.id]" [info]="{ storeId: store.id, code: store.code }">Ver clasificación de la tienda</a>
+          <p-button label="Copiar enlace" icon="pi pi-link" [outlined]="true" (onClick)="copyLink(store.id)" [disabled]="busy()" />
+          <pt-store-qr [storeId]="store.id" />
         }
       }
     </div>
@@ -99,10 +101,8 @@
       </section>
       <section class="panel stack">
         <div><h2>Subir Excel o CSV</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
-        @if (!owner || selectedTournamentId) {
-          <div><p-button label="Descargar plantilla Excel" icon="pi pi-file-excel" [outlined]="true"
-            (onClick)="download()" [disabled]="busy()" /></div>
-        }
+        <div><p-button label="Descargar plantilla Excel" icon="pi pi-file-excel" [outlined]="true"
+          (onClick)="download()" [disabled]="busy()" /></div>
         @if (data.tournaments.length) {
           <form class="stack" (ngSubmit)="importFile(fileInput)">
             <div class="field">

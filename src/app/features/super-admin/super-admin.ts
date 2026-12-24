@@ -59,6 +59,7 @@ const maxPasswordBytes: ValidatorFn = ({ value }) => new TextEncoder().encode(va
   styles: `.stats { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .stats strong { display: block; font-size: 2rem; } .stats span { color: var(--muted); font-weight: 650; } @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`
 })
 export class SuperAdmin {
+  readonly welcomeEmail = signal<{ sent: boolean; reason?: string } | null>(null);
   private readonly api = inject(ApiService);
   private readonly confirmation = inject(ConfirmationService);
   private readonly messages = inject(MessageService);
@@ -243,6 +244,7 @@ export class SuperAdmin {
   }
 
   openUser() {
+    this.welcomeEmail.set(null);
     this.userError.set('');
     this.userFields.reset();
     this.userOpen.set(true);
@@ -254,7 +256,10 @@ export class SuperAdmin {
       this.userError.set('');
       const account = this.userFields.getRawValue();
       const email = this.userFields.controls.email;
-      try { await this.api.request('POST', '/superadmin/users', account); }
+      try {
+        const result = await this.api.request<{ welcomeEmail?: { sent: boolean; reason?: string } }>('POST', '/superadmin/users', account);
+        this.welcomeEmail.set(result.welcomeEmail ?? null);
+      }
       catch (error) {
         if (error instanceof HttpErrorResponse && error.status === 409) {
           if (email.value.trim().toLowerCase() === account.email.trim().toLowerCase()) {
@@ -307,6 +312,10 @@ export class SuperAdmin {
       rejectButtonProps: { label: 'Cancelar', outlined: true, severity: 'secondary' },
       accept: () => { if (!this.destroyRef.destroyed) void this.run(action, onError); }
     });
+  }
+
+  downloadExcelTemplate() {
+    void this.run(() => this.api.downloadExcelTemplate(), () => this.notify('No se pudo descargar la plantilla Excel.', 'error'));
   }
 
   private notify(summary: string, severity: 'success' | 'error' = 'success') {

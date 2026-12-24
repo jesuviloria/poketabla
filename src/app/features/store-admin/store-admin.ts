@@ -17,6 +17,8 @@ import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
 import { StorePanel, Tournament, Upload } from '../../core/models';
 import { StoreCardBanner } from '../../shared/store-card-banner';
+import { copyStoreLink } from '../../shared/store-link';
+import { StoreQr } from '../../shared/store-qr';
 import { tournamentsInArchiveView } from '../../shared/tournament-archive';
 
 interface Feedback { message: string; error: boolean; }
@@ -28,7 +30,7 @@ const accessNotices = new Map([
 
 @Component({
   imports: [DatePipe, FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, TableModule,
-    TagModule, ToggleSwitchModule, StoreCardBanner],
+    TagModule, ToggleSwitchModule, StoreCardBanner, StoreQr],
   templateUrl: './store-admin.html',
   styles: `
     .file-picker { display: grid; gap: 8px; justify-items: start; }
@@ -202,6 +204,15 @@ export class StoreAdmin {
     });
   }
 
+  copyLink(storeId: string) {
+    void this.run(async (revision) => {
+      if (await copyStoreLink(storeId)) return 'Enlace copiado';
+      if (revision === this.revision) {
+        this.pageFeedback.set({ error: true, message: 'No se pudo copiar el enlace.' });
+      }
+    });
+  }
+
   regenerate() {
     const current = this.revision;
     this.confirmation.confirm({
@@ -220,8 +231,7 @@ export class StoreAdmin {
   }
 
   download() {
-    const url = this.owner ? '/admin/tournaments/' + encodeURIComponent(this.selectedTournamentId) + '/template' : '/store/template';
-    void this.run(() => this.api.download(url), this.uploadFeedback);
+    void this.run(() => this.api.downloadExcelTemplate(), this.uploadFeedback);
   }
 
   viewStandings() {
