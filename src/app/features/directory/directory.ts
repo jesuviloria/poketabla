@@ -1,22 +1,24 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
 import { TagModule } from 'primeng/tag';
 import { ApiService } from '../../core/api.service';
 import { errorText } from '../../core/http-error';
 import { StandingsView, Store } from '../../core/models';
 import { savedStoreCode } from '../../core/store-code';
-import { fold } from '../../shared/normalize-text';
 import { locationLabel } from '../../shared/store-location';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
 import { StoreCardBanner } from '../../shared/store-card-banner';
+import { filterStores, storeCities, storeCountries } from '../../shared/store-filters';
 
 @Component({
-  imports: [ButtonModule, CardModule, DialogModule, InputTextModule, TagModule, StoreAccessForm, StoreCardBanner],
+  imports: [FormsModule, ButtonModule, CardModule, DialogModule, InputTextModule, SelectModule, TagModule, StoreAccessForm, StoreCardBanner],
   template: `
     <section class="hero">
       <div class="wrap hero-layout">
@@ -38,13 +40,27 @@ import { StoreCardBanner } from '../../shared/store-card-banner';
         <div class="error row between" role="alert">{{ error() }} <p-button label="Reintentar" variant="text" (onClick)="load()" /></div>
       } @else if (stores(); as entries) {
         @if (entries.length) {
-          <div class="field store-search">
-            <label for="store-search">Buscar tienda</label>
-            <div class="row">
-              <input pInputText #storeSearch id="store-search" type="search" [value]="search()" (input)="search.set(storeSearch.value)"
-                placeholder="Nombre o ubicación" />
-              @if (search()) { <p-button type="button" label="Limpiar" variant="text" ariaLabel="Limpiar búsqueda" (onClick)="clearSearch()" /> }
+          <div class="panel filter-bar" role="group" aria-label="Filtros de tiendas">
+            <div class="form-grid">
+              <div class="field">
+                <label id="directory-country-label" for="directory-country">País</label>
+                <p-select inputId="directory-country" ariaLabelledBy="directory-country-label" [options]="countries()"
+                  optionLabel="label" optionValue="value" [ngModel]="country()" (ngModelChange)="selectCountry($event)" appendTo="body" />
+              </div>
+              <div class="field">
+                <label id="directory-city-label" for="directory-city">Ciudad</label>
+                <p-select inputId="directory-city" ariaLabelledBy="directory-city-label" [options]="cities()"
+                  optionLabel="label" optionValue="value" [ngModel]="city()" (ngModelChange)="city.set($event)" appendTo="body" />
+              </div>
+              <div class="field">
+                <label for="store-search">Buscar tienda</label>
+                <input pInputText #storeSearch id="store-search" type="search" [value]="search()" (input)="search.set(storeSearch.value)"
+                  placeholder="Nombre o ubicación" />
+              </div>
             </div>
+            @if (filtersActive()) {
+              <p-button type="button" label="Limpiar filtros" icon="pi pi-filter-slash" variant="text" (onClick)="clearFilters()" />
+            }
           </div>
         }
         <div class="grid store-grid">
@@ -62,7 +78,7 @@ import { StoreCardBanner } from '../../shared/store-card-banner';
               </div>
             </article></p-card>
           } @empty { <p class="empty" role="status">{{ entries.length
-              ? 'No encontramos tiendas. Prueba con otro nombre o ubicación.'
+              ? 'No se encontraron tiendas con esos filtros'
               : 'Todavía no hay tiendas activas.' }}</p> }
         </div>
       } @else { <p role="status">Cargando tiendas…</p> }
@@ -94,8 +110,7 @@ import { StoreCardBanner } from '../../shared/store-card-banner';
     .ball { width: 75%; aspect-ratio: 1; border: 9px solid #101b2c; border-radius: 50%; background: linear-gradient(#ff706d 47%, #101b2c 47% 53%, #dceafb 53%); display: grid; place-items: center; transform: rotate(-18deg); box-shadow: 0 16px 25px #08142777; }
     .ball span { width: 28%; aspect-ratio: 1; border: 8px solid #101b2c; border-radius: 50%; background: white; box-shadow: inset 0 0 0 5px #dceafb; }
     .directory-title { font-size: clamp(1.65rem, 4vw, 2.3rem); letter-spacing: -.04em; }
-    .store-search { width: min(100%, 450px); }
-    .store-search input { width: auto; flex: 1 1 180px; }
+    .filter-bar > p-button { display: inline-block; margin-top: 8px; }
     .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
     .store-card { display: block; min-width: 0; --p-card-body-padding: 0; }
     .store-card article { border-radius: calc(var(--panel-radius) - 1px); overflow: hidden; }
@@ -121,13 +136,14 @@ export class Directory {
   readonly stores = signal<Store[] | null>(null);
   readonly error = signal('');
   readonly search = signal('');
+  readonly country = signal('');
+  readonly city = signal('');
   readonly locationLabel = locationLabel;
-  readonly filteredStores = computed(() => {
-    const query = fold(this.search());
-    return (this.stores() ?? []).filter((store) =>
-      [store.name, store.city, store.state, store.country, store.place, locationLabel(store)]
-        .some((value) => value && fold(value).includes(query)));
-  });
+  readonly countries = computed(() => [{ label: 'Todos los países', value: '' }, ...storeCountries(this.stores() ?? [])]);
+  readonly cities = computed(() => [{ label: 'Todas las ciudades', value: '' }, ...storeCities(this.stores() ?? [], this.country())]);
+  readonly filtersActive = computed(() => Boolean(this.country() || this.city() || this.search().trim()));
+  readonly filteredStores = computed(() =>
+    filterStores(this.stores() ?? [], { country: this.country(), city: this.city(), search: this.search() }));
   readonly dialogStore = signal<Store | null>(null);
   readonly hasSavedCode = savedStoreCode;
 
@@ -139,7 +155,15 @@ export class Directory {
     catch (error) { this.error.set(errorText(error)); }
   }
 
-  clearSearch() {
+  selectCountry(country: string) {
+    if (country === this.country()) return;
+    this.country.set(country);
+    this.city.set('');
+  }
+
+  clearFilters() {
+    this.country.set('');
+    this.city.set('');
     this.search.set('');
     this.searchInput()?.nativeElement.focus();
   }
