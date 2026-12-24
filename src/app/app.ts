@@ -19,7 +19,7 @@ import { adminHome, AuthService } from './core/auth.service';
             <a pButton variant="text" [routerLink]="adminHome(user)">Mi panel</a>
             <button pButton type="button" outlined (click)="logout()">Cerrar sesión</button>
           } @else {
-            <a pButton outlined routerLink="/login">Administración</a>
+            <a pButton outlined routerLink="/login">Iniciar sesión</a>
           }
         </div>
       </nav>
