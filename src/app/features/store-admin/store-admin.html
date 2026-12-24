@@ -60,6 +60,10 @@
             <label for="tournament-name">{{ editing.id ? 'Editar nombre' : 'Nombre del nuevo torneo' }}</label>
             <input #tournamentNameInput pInputText id="tournament-name" name="tournamentName" [(ngModel)]="editing.name" required maxlength="120" />
           </div>
+          <div class="field">
+            <label for="tournament-season">Temporada (opcional)</label>
+            <input pInputText id="tournament-season" name="tournamentSeason" [(ngModel)]="editing.season" placeholder="Ej. 2026-Q1" maxlength="40" />
+          </div>
           <div class="row">
             <p-toggleswitch inputId="tournament-active" name="tournamentActive" [(ngModel)]="editing.active" />
             <label for="tournament-active">Torneo activo</label>
@@ -68,28 +72,50 @@
             <p-button type="submit" [label]="editing.id ? 'Guardar cambios' : 'Crear torneo'" [disabled]="busy() || !editing.name.trim()" />
             @if (editing.id) { <p-button label="Cancelar edición" variant="text" (onClick)="edit()" /> }
           </div>
-          @if (tournamentFeedback(); as feedback) {
-            <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
-          }
         </form>
-        @for (tournament of data.tournaments; track tournament.id) {
+        <div class="row" role="group" aria-label="Filtrar torneos">
+          <button pButton type="button" [outlined]="archiveView()" [attr.aria-pressed]="!archiveView()"
+            (click)="archiveView.set(false)">Activos</button>
+          <button pButton type="button" [outlined]="!archiveView()" [attr.aria-pressed]="archiveView()"
+            (click)="archiveView.set(true)">Archivo histórico</button>
+        </div>
+        @if (tournamentFeedback(); as feedback) {
+          <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+        }
+        @for (tournament of visibleTournaments(); track tournament.id) {
           <div class="item-row row between">
             <div><strong>{{ tournamentLabel(tournament) }}</strong><p>{{ tournament.playerCount }} jugadores</p></div>
             <div class="row">
               <p-tag [severity]="tournament.active ? 'success' : 'secondary'" [value]="tournament.active ? 'Activo' : 'Inactivo'" />
+              @if (tournament.season) { <p-tag class="break-word" severity="info" [value]="tournament.season" /> }
               <p-button label="Editar" variant="text" (onClick)="edit(tournament)" [disabled]="busy()" />
+              @if (!owner) {
+                <p-button [label]="tournament.archived ? 'Restaurar' : 'Archivar'" [outlined]="true"
+                  (onClick)="toggleArchive(tournament)" [disabled]="busy()" />
+              }
             </div>
           </div>
-        } @empty { <p class="empty">Crea un torneo para empezar.</p> }
+        } @empty { <p class="empty">{{ archiveView() ? 'No hay torneos archivados.' : 'No hay torneos fuera del archivo.' }}</p> }
       </section>
       <section class="panel stack">
         <div><h2>Subir Excel o CSV</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
+        @if (!owner || selectedTournamentId) {
+          <div><p-button label="Descargar plantilla Excel" icon="pi pi-file-excel" [outlined]="true"
+            (onClick)="download()" [disabled]="busy()" /></div>
+        }
         @if (data.tournaments.length) {
           <form class="stack" (ngSubmit)="importFile(fileInput)">
             <div class="field">
               <label id="upload-tournament-label" for="upload-tournament">Torneo</label>
-              <p-select inputId="upload-tournament" name="target" [(ngModel)]="selectedTournamentId" [options]="tournamentOptions()"
+              <p-select inputId="upload-tournament" name="target" [ngModel]="selectedTournamentId" (ngModelChange)="selectUploadTournament($event)"
+                [options]="tournamentOptions()"
                 ariaLabelledBy="upload-tournament-label" optionLabel="label" optionValue="id" appendTo="body" [disabled]="busy()" required />
+            </div>
+            <div class="field">
+              <label for="upload-season">Temporada (opcional)</label>
+              <input pInputText id="upload-season" name="uploadSeason" [(ngModel)]="uploadSeason" placeholder="Ej. 2026-Q1"
+                maxlength="40" aria-describedby="upload-season-help" [disabled]="busy()" />
+              <small id="upload-season-help">Si la dejas vacía, se conserva la temporada del torneo.</small>
             </div>
             <div class="field">
               <label id="upload-mode-label" for="upload-mode">Modo de actualización</label>
@@ -103,12 +129,8 @@
               <button pButton outlined type="button" aria-describedby="file-help file-name" (click)="fileInput.click()" [disabled]="busy()">Seleccionar archivo</button>
               <p id="file-name" aria-live="polite">{{ file()?.name ?? 'Ningún archivo seleccionado' }}</p>
             </div>
-            @if (uploadFeedback(); as feedback) {
-              <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
-            }
             <div class="row">
               <p-button type="submit" label="Subir resultados" icon="pi pi-upload" [disabled]="busy() || !selectedTournamentId || !file()" />
-              <p-button label="Descargar plantilla Excel" icon="pi pi-download" variant="text" (onClick)="download()" [disabled]="busy() || !selectedTournamentId" />
             </div>
           </form>
           @if (selectedTournament()?.active) {
@@ -116,7 +138,10 @@
           } @else if (selectedTournament()) {
             <p class="subtitle">Activa el torneo para consultar su clasificación publicada.</p>
           }
-        } @else { <p class="empty">Primero crea un torneo para descargar la plantilla y subir resultados.</p> }
+        } @else { <p class="empty">Primero crea un torneo para subir resultados.</p> }
+        @if (uploadFeedback(); as feedback) {
+          <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+        }
       </section>
     </div>
     <section class="panel stack">

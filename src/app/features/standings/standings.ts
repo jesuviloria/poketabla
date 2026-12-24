@@ -17,6 +17,7 @@ import { fold } from '../../shared/normalize-text';
 import { Podium } from '../../shared/podium/podium';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
 import { locationLabel } from '../../shared/store-location';
+import { tournamentsInArchiveView } from '../../shared/tournament-archive';
 
 @Component({
   imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium],
@@ -43,15 +44,24 @@ import { locationLabel } from '../../shared/store-location';
           @if (data.store.place) { <p class="subtitle break-word">{{ data.store.place }}</p> }
           <p class="subtitle">Resultados y posiciones por torneo.</p>
         </div>
-        @if (data.tournaments.length) {
+        @if (hasArchive()) {
+          <div class="row" role="group" aria-label="Filtrar clasificaciones">
+            <button pButton type="button" [outlined]="archiveView()" [attr.aria-pressed]="!archiveView()"
+              (click)="changeArchiveView(false)">Activos</button>
+            <button pButton type="button" [outlined]="!archiveView()" [attr.aria-pressed]="archiveView()"
+              (click)="changeArchiveView(true)">Archivo histórico</button>
+          </div>
+        }
+        @if (selectedTournament(); as tournament) {
           <section class="panel stack" aria-label="Clasificación">
+            @if (tournament.season) { <div><p-tag class="break-word" severity="info" [value]="tournament.season" /></div> }
             <div class="form-grid">
               <div class="field">
                 <label for="standing-tournament">Torneo</label>
                 <p-select inputId="standing-tournament" [options]="tournamentOptions()" optionLabel="label" optionValue="index"
                   [ngModel]="selected()" (ngModelChange)="select($event)" appendTo="body" />
               </div>
-              @if (data.tournaments[selected()].players.length) {
+              @if (tournament.players.length) {
                 <div class="field">
                   <label for="player-search">Buscar jugador</label>
                   <input pInputText id="player-search" type="search" (input)="filter($event)"
@@ -59,7 +69,7 @@ import { locationLabel } from '../../shared/store-location';
                 </div>
               }
             </div>
-            @if (data.tournaments[selected()].players.length) {
+            @if (tournament.players.length) {
               <pt-podium [players]="podium()" />
               <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
               <div class="table-wrap">
@@ -98,7 +108,9 @@ import { locationLabel } from '../../shared/store-location';
               </div>
             } @else { <p class="empty">Todavía no hay resultados en este torneo.</p> }
           </section>
-        } @else { <p class="empty">Esta tienda todavía no tiene torneos disponibles.</p> }
+        } @else {
+          <p class="empty">{{ hasArchive() ? 'No hay torneos fuera del archivo.' : 'Esta tienda todavía no tiene torneos disponibles.' }}</p>
+        }
       } @else { <p role="status">Cargando clasificaciones…</p> }
     </div>
   `,
@@ -131,17 +143,21 @@ export class Standings {
   readonly accessMessage = signal('');
   readonly storeName = signal('');
   readonly selected = signal(0);
+  readonly archiveView = signal(false);
+  readonly hasArchive = computed(() => this.view()?.tournaments.some((tournament) => tournament.archived === true) ?? false);
+  readonly visibleTournaments = computed(() => tournamentsInArchiveView(this.view()?.tournaments ?? [], this.archiveView()));
+  readonly selectedTournament = computed(() => this.visibleTournaments()[this.selected()]);
   readonly search = signal('');
   readonly locationLabel = locationLabel;
-  readonly tournamentOptions = computed(() => this.view()?.tournaments.map((tournament, index) => ({
+  readonly tournamentOptions = computed(() => this.visibleTournaments().map((tournament, index) => ({
     label: tournament.name + (tournament.active ? '' : ' (inactivo)'), index
-  })) ?? []);
+  })));
   readonly players = computed(() => {
     const query = fold(this.search().trim());
-    return this.view()?.tournaments[this.selected()]?.players
+    return this.selectedTournament()?.players
       .filter((player) => fold(player.name).includes(query)) ?? [];
   });
-  readonly podium = computed(() => this.view()?.tournaments[this.selected()]?.players.slice(0, 3) ?? []);
+  readonly podium = computed(() => this.selectedTournament()?.players.slice(0, 3) ?? []);
   readonly columns: { key: keyof Player; label: string }[] = [
     { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
     { key: 'wins', label: 'Victorias' }, { key: 'ties', label: 'Empates' },
@@ -169,6 +185,7 @@ export class Standings {
     this.locked.set(false);
     this.accessMessage.set('');
     this.storeName.set('');
+    this.archiveView.set(false);
     this.setSearch('');
     this.select(0);
     if (this.support) {
@@ -220,7 +237,16 @@ export class Standings {
     this.locked.set(false);
     this.view.set(view);
     const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
-    this.select(Math.max(0, view.tournaments.findIndex((tournament) => tournament.id === tournamentId)));
+    const requested = view.tournaments.find((tournament) => tournament.id === tournamentId);
+    this.archiveView.set(requested?.archived === true);
+    this.select(Math.max(0, this.visibleTournaments().findIndex((tournament) => tournament.id === tournamentId)));
+  }
+
+  changeArchiveView(archive: boolean) {
+    if (archive === this.archiveView()) return;
+    this.archiveView.set(archive);
+    this.setSearch('');
+    this.select(0);
   }
 
   showUnavailable(message: string) {

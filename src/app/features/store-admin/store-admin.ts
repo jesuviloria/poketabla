@@ -17,6 +17,7 @@ import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
 import { StorePanel, Tournament, Upload } from '../../core/models';
 import { StoreCardBanner } from '../../shared/store-card-banner';
+import { tournamentsInArchiveView } from '../../shared/tournament-archive';
 
 interface Feedback { message: string; error: boolean; }
 
@@ -53,13 +54,15 @@ export class StoreAdmin {
   private revision = 0;
   private get endpoint() { return '/admin/stores/' + encodeURIComponent(this.id); }
   readonly panel = signal<StorePanel | null>(null);
+  readonly archiveView = signal(false);
+  readonly visibleTournaments = computed(() => tournamentsInArchiveView(this.panel()?.tournaments ?? [], this.archiveView()));
   private readonly tournamentNameCounts = computed(() => {
     const counts = new Map<string, number>();
     for (const { name } of this.panel()?.tournaments ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
   });
   readonly tournamentOptions = computed(() => this.panel()?.tournaments.map((tournament) => ({
-    id: tournament.id, label: this.tournamentLabel(tournament)
+    id: tournament.id, label: this.tournamentLabel(tournament) + (tournament.archived ? ' (archivado)' : '')
   })) ?? []);
   readonly modes = [
     { value: 'replace', label: 'Reemplazar tabla' },
@@ -72,8 +75,9 @@ export class StoreAdmin {
   readonly bannerFeedback = signal<Feedback | null>(null);
   readonly bannerFile = signal<File | null>(null);
   readonly file = signal<File | null>(null);
-  editing: { id?: string; name: string; active: boolean } = { name: '', active: true };
+  editing: { id?: string; name: string; active: boolean; season: string } = { name: '', active: true, season: '' };
   selectedTournamentId = '';
+  uploadSeason = '';
   mode: Upload['mode'] = 'replace';
 
   constructor() {
@@ -81,6 +85,7 @@ export class StoreAdmin {
       this.revision++;
       this.id = params.get('id') ?? this.auth.currentUser()?.storeId ?? '';
       this.panel.set(null);
+      this.archiveView.set(false);
       this.busy.set(false);
       this.file.set(null);
       this.pageFeedback.set(null);
@@ -88,6 +93,7 @@ export class StoreAdmin {
       this.bannerFeedback.set(null);
       this.bannerFile.set(null);
       this.selectedTournamentId = '';
+      this.uploadSeason = '';
       this.mode = 'replace';
       this.edit();
       if (this.id) void this.run(async (revision) => { await this.load(revision); });
@@ -106,8 +112,8 @@ export class StoreAdmin {
   edit(tournament?: Tournament) {
     this.tournamentFeedback.set(null);
     this.editing = tournament
-      ? { id: tournament.id, name: tournament.name, active: tournament.active }
-      : { name: '', active: true };
+      ? { id: tournament.id, name: tournament.name, active: tournament.active, season: tournament.season ?? '' }
+      : { name: '', active: true, season: '' };
     if (tournament) {
       const input = this.tournamentNameInput()?.nativeElement;
       input?.focus({ preventScroll: true });
@@ -156,16 +162,32 @@ export class StoreAdmin {
     return this.panel()?.tournaments.find((t) => t.id === this.selectedTournamentId);
   }
 
+  selectUploadTournament(id: string) {
+    this.selectedTournamentId = id;
+    this.uploadSeason = '';
+  }
+
   saveTournament(form: NgForm) {
     if (!this.editing.name.trim()) return;
     void this.run(async (revision) => {
       const creating = !this.editing.id;
       const tournament = await this.api.request<Tournament>('PUT', this.endpoint + '/tournaments', this.editing);
       if (revision !== this.revision) return;
-      if (creating) this.selectedTournamentId = tournament.id;
+      if (creating) {
+        this.selectUploadTournament(tournament.id);
+        this.archiveView.set(false);
+      }
       this.edit();
-      form.resetForm({ tournamentName: '', tournamentActive: true });
+      form.resetForm({ tournamentName: '', tournamentActive: true, tournamentSeason: '' });
       if (await this.load(revision)) return 'Torneo guardado.';
+    }, this.tournamentFeedback);
+  }
+
+  toggleArchive(tournament: Tournament) {
+    const archived = !tournament.archived;
+    void this.run(async (revision) => {
+      await this.api.request<Tournament>('PATCH', '/store/tournaments/' + encodeURIComponent(tournament.id) + '/archive', { archived });
+      if (await this.load(revision)) return archived ? 'Torneo archivado.' : 'Torneo restaurado.';
     }, this.tournamentFeedback);
   }
 
@@ -198,7 +220,8 @@ export class StoreAdmin {
   }
 
   download() {
-    void this.run(() => this.api.download('/admin/tournaments/' + this.selectedTournamentId + '/template'), this.uploadFeedback);
+    const url = this.owner ? '/admin/tournaments/' + encodeURIComponent(this.selectedTournamentId) + '/template' : '/store/template';
+    void this.run(() => this.api.download(url), this.uploadFeedback);
   }
 
   viewStandings() {
@@ -218,6 +241,8 @@ export class StoreAdmin {
       const body = new FormData();
       body.set('mode', this.mode);
       body.set('file', file);
+      const season = this.uploadSeason.trim();
+      if (season) body.set('season', season);
       const url = '/admin/tournaments/' + tournament.id + '/import';
       let entry: Upload;
       try {
@@ -240,6 +265,7 @@ export class StoreAdmin {
       }
       if (revision !== this.revision) return;
       this.file.set(null);
+      this.uploadSeason = '';
       input.value = '';
       if (!await this.load(revision)) return;
       return 'Tabla actualizada · ' + (entry.rows === 1 ? '1 fila procesada.' : entry.rows + ' filas procesadas.');
