@@ -2,6 +2,7 @@
   "name": "poketabla",
   "main": "worker.js",
   "compatibility_date": "2026-12-17",
+  "keep_vars": true,
   "observability": { "enabled": true },
   "assets": {
     "directory": "dist/poketabla/browser",
