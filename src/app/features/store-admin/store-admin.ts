@@ -6,16 +6,18 @@ import { FormsModule, NgForm } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { map } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
-import { StorePanel, Tournament, Upload } from '../../core/models';
+import { AuditPlayer, StorePanel, Tournament, Upload } from '../../core/models';
 import { StoreCardBanner } from '../../shared/store-card-banner';
 import { copyStoreLink } from '../../shared/store-link';
 import { StoreQr } from '../../shared/store-qr';
@@ -30,7 +32,7 @@ const accessNotices = new Map([
 
 @Component({
   imports: [DatePipe, FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, TableModule,
-    TagModule, ToggleSwitchModule, StoreCardBanner, StoreQr],
+    DialogModule, TagModule, TextareaModule, ToggleSwitchModule, StoreCardBanner, StoreQr],
   templateUrl: './store-admin.html',
   styles: `
     .file-picker { display: grid; gap: 8px; justify-items: start; }
@@ -74,6 +76,11 @@ export class StoreAdmin {
   readonly pageFeedback = signal<Feedback | null>(null);
   readonly tournamentFeedback = signal<Feedback | null>(null);
   readonly uploadFeedback = signal<Feedback | null>(null);
+  readonly results = signal<AuditPlayer[] | null>(null);
+  readonly resultsFeedback = signal<Feedback | null>(null);
+  readonly decklistFeedback = signal<Feedback | null>(null);
+  readonly decklistPlayer = signal<AuditPlayer | null>(null);
+  decklist = '';
   readonly bannerFeedback = signal<Feedback | null>(null);
   readonly bannerFile = signal<File | null>(null);
   readonly file = signal<File | null>(null);
@@ -92,6 +99,7 @@ export class StoreAdmin {
       this.file.set(null);
       this.pageFeedback.set(null);
       this.uploadFeedback.set(null);
+      this.clearResults();
       this.bannerFeedback.set(null);
       this.bannerFile.set(null);
       this.selectedTournamentId = '';
@@ -167,6 +175,50 @@ export class StoreAdmin {
   selectUploadTournament(id: string) {
     this.selectedTournamentId = id;
     this.uploadSeason = '';
+    this.clearResults();
+  }
+
+  private clearResults() {
+    this.results.set(null);
+    this.resultsFeedback.set(null);
+    this.closeDecklist();
+  }
+
+  viewResults() {
+    const tournament = this.selectedTournament();
+    if (!tournament) return;
+    void this.run(async (revision) => {
+      const results = await this.api.request<AuditPlayer[]>('GET',
+        '/admin/tournaments/' + encodeURIComponent(tournament.id) + '/results');
+      if (revision === this.revision) this.results.set(results);
+    }, this.resultsFeedback);
+  }
+
+  openDecklist(player: AuditPlayer) {
+    this.decklistPlayer.set(player);
+    this.decklist = player.decklist;
+    this.decklistFeedback.set(null);
+  }
+
+  closeDecklist() {
+    this.decklistPlayer.set(null);
+    this.decklist = '';
+    this.decklistFeedback.set(null);
+  }
+
+  saveDecklist() {
+    const player = this.decklistPlayer();
+    const tournament = this.selectedTournament();
+    if (!player || !tournament || this.decklist.trim().length > 10_000) return;
+    void this.run(async (revision) => {
+      const { decklist } = await this.api.request<{ decklist: string }>('PATCH',
+        '/store/tournaments/' + encodeURIComponent(tournament.id) + '/results/' + encodeURIComponent(player.id) + '/decklist',
+        { decklist: this.decklist });
+      if (revision !== this.revision) return;
+      this.results.update((rows) => rows?.map((row) => row.id === player.id ? { ...row, decklist } : row) ?? null);
+      this.closeDecklist();
+      this.resultsFeedback.set({ message: 'Decklist guardada.', error: false });
+    }, this.decklistFeedback);
   }
 
   saveTournament(form: NgForm) {
@@ -276,6 +328,7 @@ export class StoreAdmin {
       if (revision !== this.revision) return;
       this.file.set(null);
       this.uploadSeason = '';
+      this.clearResults();
       input.value = '';
       if (!await this.load(revision)) return;
       return 'Tabla actualizada · ' + (entry.rows === 1 ? '1 fila procesada.' : entry.rows + ' filas procesadas.');

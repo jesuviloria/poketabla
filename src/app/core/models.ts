@@ -11,6 +11,7 @@ export interface Player {
   position: number; name: string; popId: string; category: string;
   wins: number; ties: number; losses: number; points: number;
 }
+export interface AuditPlayer extends Player { id: string; decklist: string; }
 export interface Tournament { id: string; name: string; active: boolean; playerCount: number; season?: string; archived?: boolean; }
 export interface StandingsView { store: Store; tournaments: (Tournament & { players: Player[] })[]; }
 export interface Upload {
