@@ -100,7 +100,7 @@
         } @empty { <p class="empty">{{ archiveView() ? 'No hay torneos archivados.' : 'No hay torneos fuera del archivo.' }}</p> }
       </section>
       <section class="panel stack">
-        <div><h2>Subir Excel o CSV</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls o .csv (hasta 3 MB).</p></div>
+        <div><h2>Subir Excel, CSV o TOM (.tdf)</h2><p class="subtitle">Publica resultados desde un archivo .xlsx, .xls, .csv o .tdf (hasta 3 MB).</p></div>
         <div><p-button label="Descargar plantilla Excel" icon="pi pi-file-excel" [outlined]="true"
           (onClick)="download()" [disabled]="busy()" /></div>
         @if (data.tournaments.length) {
@@ -124,8 +124,8 @@
               <small>{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
             </div>
             <div class="file-picker">
-              <p id="file-help">Incluye las columnas <strong>Jugador</strong> y <strong>Puntos</strong> entre las primeras 10 filas con contenido.</p>
-              <input #fileInput id="score-file" type="file" hidden accept=".xlsx,.xls,.csv" (change)="selectFile(fileInput)" />
+              <p id="file-help">En Excel o CSV, coloca los encabezados entre las primeras 10 filas con contenido. La plantilla incluye <strong>Jugador</strong>, <strong>Puntos</strong> y <strong>Decklist</strong> (opcional). Para TOM también puedes subir el archivo .tdf directamente.</p>
+              <input #fileInput id="score-file" type="file" hidden accept=".xlsx,.xls,.csv,.tdf" (change)="selectFile(fileInput)" />
               <button pButton outlined type="button" aria-describedby="file-help file-name" (click)="fileInput.click()" [disabled]="busy()">Seleccionar archivo</button>
               <p id="file-name" aria-live="polite">{{ file()?.name ?? 'Ningún archivo seleccionado' }}</p>
             </div>
@@ -144,6 +144,33 @@
         }
       </section>
     </div>
+    @if (selectedTournament(); as tournament) {
+      <section class="panel stack">
+        <div class="row between">
+          <div><h2>Auditoría de resultados</h2><p class="subtitle">{{ tournament.name }}</p></div>
+          <p-button label="Ver resultados" icon="pi pi-list" [outlined]="true" (onClick)="viewResults()" [disabled]="busy()" />
+        </div>
+        @if (resultsFeedback(); as feedback) {
+          <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+        }
+        @if (results(); as players) {
+          @if (players.length) {
+            <p-table [value]="players" [paginator]="players.length > 20" [rows]="20" [scrollable]="true">
+              <ng-template #header>
+                <tr><th scope="col">Jugador</th><th scope="col">POP ID</th><th scope="col">Puntos</th><th scope="col">Decklist</th></tr>
+              </ng-template>
+              <ng-template #body let-player>
+                <tr>
+                  <td>{{ player.name }}</td><td>{{ player.popId || '—' }}</td><td>{{ player.points }}</td>
+                  <td><p-button label="Decklist" icon="pi pi-list" [outlined]="!player.decklist" [disabled]="busy()"
+                    [ariaLabel]="'Decklist de ' + player.name" (onClick)="openDecklist(player)" /></td>
+                </tr>
+              </ng-template>
+            </p-table>
+          } @else { <p class="empty">Este torneo aún no tiene resultados.</p> }
+        }
+      </section>
+    }
     <section class="panel stack">
       <h2>Historial de cargas</h2>
       @if (data.uploads.length) {
@@ -163,4 +190,21 @@
       } @else { <p class="empty">Aún no se han cargado resultados.</p> }
     </section>
   } @else if (!pageFeedback()) { <p role="status">Cargando el panel…</p> }
+  <p-dialog header="Decklist" [visible]="!!decklistPlayer()" (visibleChange)="!$event && closeDecklist()"
+    [modal]="true" [closable]="!busy()" [closeOnEscape]="!busy()" [style]="{ width: 'min(36rem, 95vw)' }">
+    @if (decklistPlayer(); as player) {
+      <form class="stack" (ngSubmit)="saveDecklist()">
+        <div class="field">
+          <label for="audit-decklist">Decklist de {{ player.name }}</label>
+          <textarea pTextarea id="audit-decklist" name="decklist" [(ngModel)]="decklist" rows="12" maxlength="10000"
+            [readonly]="owner || busy()"></textarea>
+          @if (!owner) { <small>Pega o edita la lista. Déjala vacía para eliminarla.</small> }
+        </div>
+        @if (decklistFeedback(); as feedback) { <p class="error" role="alert">{{ feedback.message }}</p> }
+        @if (!owner) {
+          <div><p-button type="submit" label="Guardar decklist" icon="pi pi-check" [disabled]="busy()" /></div>
+        }
+      </form>
+    }
+  </p-dialog>
 </div>
