@@ -18,7 +18,7 @@ import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { ApiService } from '../../core/api.service';
 import { errorText } from '../../core/http-error';
 import { Dashboard, LocationOption, ManagedStore, User } from '../../core/models';
-import { locationLabel } from '../../shared/store-location';
+import { locationLabel, withCityOption } from '../../shared/store-location';
 
 interface AuditEntry {
   id: string;
@@ -144,12 +144,12 @@ export class SuperAdmin {
   async loadLocations() {
     const request = ++this.locationRequest;
     const isCurrent = () => request === this.locationRequest && this.storeOpen() && !this.destroyRef.destroyed;
-    const { countryCode, stateCode } = this.storeFields.getRawValue();
+    const { countryCode, stateCode, city } = this.storeFields.getRawValue();
     const entry = this.originalStore;
     this.locationBusy.set(true);
     this.locationError.set('');
     this.states.set([]);
-    this.cities.set([]);
+    this.cities.set(withCityOption([], city));
     try {
       const countries = this.countries().length ? this.countries() :
         await this.api.request<LocationOption[]>('GET', '/locations/countries');
@@ -163,7 +163,7 @@ export class SuperAdmin {
       if (!stateCode) return;
       const cities = await this.api.request<{ name: string }[]>('GET', path + '/' + encodeURIComponent(stateCode) + '/cities');
       if (!isCurrent()) return;
-      this.cities.set(cities);
+      this.cities.set(withCityOption(cities, this.storeFields.controls.city.value));
     } catch (error) {
       if (isCurrent()) this.locationError.set(errorText(error));
     } finally {
