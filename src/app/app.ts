@@ -14,11 +14,11 @@ import { adminHome, AuthService } from './core/auth.service';
       <nav class="wrap row between" aria-label="Navegación principal">
         <a class="brand" routerLink="/" aria-label="PokeTabla: inicio"><span class="brand-mark" aria-hidden="true">✦</span> Poke<span>Tabla</span></a>
         <div class="row nav-links">
-          <a pButton variant="text" routerLink="/">Tiendas</a>
           @if (auth.currentUser(); as user) {
             <a pButton variant="text" [routerLink]="adminHome(user)">Mi panel</a>
             <button pButton type="button" outlined (click)="logout()">Cerrar sesión</button>
           } @else {
+            <a pButton variant="text" routerLink="/">Tiendas</a>
             <a pButton outlined routerLink="/login">Iniciar sesión</a>
           }
         </div>

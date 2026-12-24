@@ -29,11 +29,11 @@ export class ApiService {
     }
   }
 
-  async download(url: string) {
+  async downloadExcelTemplate() {
     const user = this.auth.currentUser();
     let blob: Blob;
     try {
-      blob = await firstValueFrom(this.http.get('/api' + url, {
+      blob = await firstValueFrom(this.http.get('/api/store/template', {
         withCredentials: true, responseType: 'blob'
       }));
     } catch (error) {

@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
@@ -14,13 +15,17 @@ import { errorText } from '../../core/http-error';
 import { Player, StandingsView, Store } from '../../core/models';
 import { savedStoreCode } from '../../core/store-code';
 import { fold } from '../../shared/normalize-text';
+import { downloadPng } from '../../shared/png-download';
 import { Podium } from '../../shared/podium/podium';
+import { renderStandingsCard } from '../../shared/standings-card';
 import { StoreAccessForm } from '../../shared/store-access/store-access-form';
+import { copyStoreLink } from '../../shared/store-link';
 import { locationLabel } from '../../shared/store-location';
+import { StoreQr } from '../../shared/store-qr';
 import { tournamentsInArchiveView } from '../../shared/tournament-archive';
 
 @Component({
-  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium],
+  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium, StoreQr],
   template: `
     <div class="wrap page">
       <a pButton variant="text" [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
@@ -44,6 +49,15 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
           @if (data.store.place) { <p class="subtitle break-word">{{ data.store.place }}</p> }
           <p class="subtitle">Resultados y posiciones por torneo.</p>
         </div>
+        @if (!support) {
+          <div class="row">
+            <p-button label="Copiar enlace" icon="pi pi-link" [outlined]="true" (onClick)="copyLink(data.store.id)" />
+            <pt-store-qr [storeId]="data.store.id" />
+            @if (hasResults()) {
+              <p-button label="Descargar imagen" icon="pi pi-image" [outlined]="true" (onClick)="downloadImage()" />
+            }
+          </div>
+        }
         @if (hasArchive()) {
           <div class="row" role="group" aria-label="Filtrar clasificaciones">
             <button pButton type="button" [outlined]="archiveView()" [attr.aria-pressed]="!archiveView()"
@@ -132,6 +146,7 @@ export class Standings {
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
+  private readonly messages = inject(MessageService);
   private loadVersion = 0;
   private previewCode = '';
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
@@ -147,6 +162,7 @@ export class Standings {
   readonly hasArchive = computed(() => this.view()?.tournaments.some((tournament) => tournament.archived === true) ?? false);
   readonly visibleTournaments = computed(() => tournamentsInArchiveView(this.view()?.tournaments ?? [], this.archiveView()));
   readonly selectedTournament = computed(() => this.visibleTournaments()[this.selected()]);
+  readonly hasResults = computed(() => Boolean(this.selectedTournament()?.players.length));
   readonly search = signal('');
   readonly locationLabel = locationLabel;
   readonly tournamentOptions = computed(() => this.visibleTournaments().map((tournament, index) => ({
@@ -247,6 +263,26 @@ export class Standings {
     this.archiveView.set(archive);
     this.setSearch('');
     this.select(0);
+  }
+
+  async copyLink(storeId: string) {
+    const copied = await copyStoreLink(storeId);
+    if (this.view()?.store.id === storeId) {
+      this.messages.add({ severity: copied ? 'success' : 'error', summary: copied ? 'Enlace copiado' : 'No se pudo copiar el enlace.', life: 3000 });
+    }
+  }
+
+  downloadImage() {
+    const store = this.view()?.store;
+    const tournament = this.selectedTournament();
+    if (!store || !tournament?.players.length) return;
+    try {
+      const canvas = document.createElement('canvas');
+      if (!renderStandingsCard(canvas, store.name, tournament)) throw new Error();
+      downloadPng(canvas.toDataURL('image/png'), 'clasificacion-' + store.id + '.png');
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'No se pudo generar la imagen.', life: 3000 });
+    }
   }
 
   showUnavailable(message: string) {
