@@ -1,9 +1,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onRequest } from '../functions/api/[[path]].js';
+import worker from '../worker.js';
 
 const app = 'https://poketabla.pages.dev';
 const env = { API_ORIGIN: 'https://poketabla-api.onrender.com' };
+
+test('Workers reenvía /api/health al backend sin consultar los archivos estáticos', async (t) => {
+  const request = new Request(app + '/api/health');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }));
+  const assets = { fetch: t.mock.fn() };
+
+  const response = await worker.fetch(request, { ...env, ASSETS: assets });
+  const [outbound] = fetch.mock.calls[0].arguments;
+  assert.equal(outbound.url, env.API_ORIGIN + '/api/health');
+  assert.equal(assets.fetch.mock.callCount(), 0);
+  assert.deepEqual(await response.json(), { ok: true });
+});
+
+test('Workers delega las rutas de Angular a ASSETS sin consultar el backend', async (t) => {
+  const request = new Request(app + '/login?returnUrl=/api/me');
+  const fetch = t.mock.method(globalThis, 'fetch');
+  const assetResponse = new Response('<pt-root></pt-root>');
+  const assets = { fetch: t.mock.fn(async () => assetResponse) };
+
+  assert.equal(await worker.fetch(request, { ...env, ASSETS: assets }), assetResponse);
+  assert.deepEqual(assets.fetch.mock.calls[0].arguments, [request]);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('Workers devuelve el error JSON de configuración para la API sin origen', async (t) => {
+  const assets = { fetch: t.mock.fn() };
+  const response = await worker.fetch(new Request(app + '/api/health'), { ASSETS: assets });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /Configura API_ORIGIN/);
+  assert.equal(assets.fetch.mock.callCount(), 0);
+});
 
 test('Pages reenvía la petición multipart y devuelve las cookies y cabeceras del backend', async (t) => {
   const form = new FormData();
