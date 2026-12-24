@@ -7,6 +7,13 @@
       "root": "",
       "sourceRoot": "src",
       "architect": {
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "poketabla:build",
+            "proxyConfig": "proxy.conf.json"
+          }
+        },
         "build": {
           "builder": "@angular/build:application",
           "options": {
