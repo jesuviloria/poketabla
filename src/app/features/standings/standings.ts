@@ -72,7 +72,12 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
         }
         @if (selectedTournament(); as tournament) {
           <section class="panel stack" aria-label="Clasificación">
-            @if (tournament.season) { <div><p-tag class="break-word" severity="info" [value]="tournament.season" /></div> }
+            @if (tournament.season || tournament.date) {
+              <div class="row">
+                @if (tournament.season) { <p-tag class="break-word" severity="info" [value]="tournament.season" /> }
+                @if (tournament.date) { <time [attr.datetime]="tournament.date">{{ tournament.date | date:'mediumDate' }}</time> }
+              </div>
+            }
             <div class="form-grid">
               <div class="field">
                 <label for="standing-tournament">Torneo</label>
@@ -163,7 +168,7 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
                           @if (entry.season) { <div><p-tag severity="info" [value]="entry.season" /></div> }
                           @if (entry.archived) { <div><p-tag severity="secondary" value="Archivado" /></div> }
                         </td>
-                        <td>{{ entry.date ? (entry.date | date:'mediumDate':'UTC') : '—' }}</td>
+                        <td>{{ entry.date ? (entry.date | date:'mediumDate') : '—' }}</td>
                         <td>#{{ entry.rank }}</td><td>{{ entry.points }}</td>
                         <td>{{ entry.wins }}–{{ entry.losses }}–{{ entry.ties }}</td>
                       </tr>

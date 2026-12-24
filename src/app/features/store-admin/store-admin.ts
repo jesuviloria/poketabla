@@ -84,9 +84,11 @@ export class StoreAdmin {
   readonly bannerFeedback = signal<Feedback | null>(null);
   readonly bannerFile = signal<File | null>(null);
   readonly file = signal<File | null>(null);
-  editing: { id?: string; name: string; active: boolean; season: string } = { name: '', active: true, season: '' };
+  editing: { id?: string; name: string; active: boolean; season: string; date: string } =
+    { name: '', active: true, season: '', date: '' };
   selectedTournamentId = '';
   uploadSeason = '';
+  uploadDate = '';
   mode: Upload['mode'] = 'replace';
 
   constructor() {
@@ -104,6 +106,7 @@ export class StoreAdmin {
       this.bannerFile.set(null);
       this.selectedTournamentId = '';
       this.uploadSeason = '';
+      this.uploadDate = '';
       this.mode = 'replace';
       this.edit();
       if (this.id) void this.run(async (revision) => { await this.load(revision); });
@@ -122,8 +125,8 @@ export class StoreAdmin {
   edit(tournament?: Tournament) {
     this.tournamentFeedback.set(null);
     this.editing = tournament
-      ? { id: tournament.id, name: tournament.name, active: tournament.active, season: tournament.season ?? '' }
-      : { name: '', active: true, season: '' };
+      ? { id: tournament.id, name: tournament.name, active: tournament.active, season: tournament.season ?? '', date: tournament.date ?? '' }
+      : { name: '', active: true, season: '', date: '' };
     if (tournament) {
       const input = this.tournamentNameInput()?.nativeElement;
       input?.focus({ preventScroll: true });
@@ -175,6 +178,7 @@ export class StoreAdmin {
   selectUploadTournament(id: string) {
     this.selectedTournamentId = id;
     this.uploadSeason = '';
+    this.uploadDate = '';
     this.clearResults();
   }
 
@@ -232,7 +236,7 @@ export class StoreAdmin {
         this.archiveView.set(false);
       }
       this.edit();
-      form.resetForm({ tournamentName: '', tournamentActive: true, tournamentSeason: '' });
+      form.resetForm({ tournamentName: '', tournamentActive: true, tournamentSeason: '', tournamentDate: '' });
       if (await this.load(revision)) return 'Torneo guardado.';
     }, this.tournamentFeedback);
   }
@@ -305,6 +309,7 @@ export class StoreAdmin {
       body.set('file', file);
       const season = this.uploadSeason.trim();
       if (season) body.set('season', season);
+      if (this.uploadDate) body.set('date', this.uploadDate);
       const url = '/admin/tournaments/' + tournament.id + '/import';
       let entry: Upload;
       try {
@@ -328,6 +333,7 @@ export class StoreAdmin {
       if (revision !== this.revision) return;
       this.file.set(null);
       this.uploadSeason = '';
+      this.uploadDate = '';
       this.clearResults();
       input.value = '';
       if (!await this.load(revision)) return;
