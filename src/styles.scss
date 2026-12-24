@@ -16,6 +16,10 @@ body { margin: 0; font-family: system-ui, sans-serif; color: var(--ink); backgro
 h1, h2, h3, p { margin: 0; }
 a { color: var(--blue); }
 button, input { font: inherit; }
+.player-profile-link { max-width: 100%; padding: 2px 0; border: 0; border-radius: 4px; background: none;
+  color: inherit; font-weight: 700; cursor: pointer; text-align: inherit; overflow-wrap: anywhere; }
+.player-profile-link:hover, .player-profile-link:focus-visible { text-decoration: underline; text-underline-offset: .16em; }
+.player-profile-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
 .page { padding: 44px 0 64px; }
 .page > * + * { margin-top: 24px; }

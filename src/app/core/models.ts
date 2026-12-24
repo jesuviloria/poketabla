@@ -12,7 +12,7 @@ export interface Player {
   wins: number; ties: number; losses: number; points: number;
 }
 export interface AuditPlayer extends Player { id: string; decklist: string; }
-export interface Tournament { id: string; name: string; active: boolean; playerCount: number; season?: string; archived?: boolean; }
+export interface Tournament { id: string; name: string; active: boolean; playerCount: number; season?: string; archived?: boolean; date?: string; }
 export interface StandingsView { store: Store; tournaments: (Tournament & { players: Player[] })[]; }
 export interface Upload {
   id: string; tournamentId: string; filename: string; mode: 'replace' | 'accumulate'; rows: number; at: string;

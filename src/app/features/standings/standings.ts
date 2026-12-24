@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -5,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
@@ -15,6 +17,7 @@ import { errorText } from '../../core/http-error';
 import { Player, StandingsView, Store } from '../../core/models';
 import { savedStoreCode } from '../../core/store-code';
 import { fold } from '../../shared/normalize-text';
+import { playerHistory } from '../../shared/player-history';
 import { downloadPng } from '../../shared/png-download';
 import { Podium } from '../../shared/podium/podium';
 import { renderStandingsCard } from '../../shared/standings-card';
@@ -25,7 +28,8 @@ import { StoreQr } from '../../shared/store-qr';
 import { tournamentsInArchiveView } from '../../shared/tournament-archive';
 
 @Component({
-  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TagModule, StoreAccessForm, Podium, StoreQr],
+  imports: [DatePipe, RouterLink, FormsModule, ButtonModule, DialogModule, InputTextModule, SelectModule, TableModule, TagModule,
+    StoreAccessForm, Podium, StoreQr],
   template: `
     <div class="wrap page">
       <a pButton variant="text" [routerLink]="support ? '/superadmin' : '/'">← {{ support ? 'Administración general' : 'Tiendas' }}</a>
@@ -84,7 +88,7 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
               }
             </div>
             @if (tournament.players.length) {
-              <pt-podium [players]="podium()" />
+              <pt-podium [players]="podium()" (playerSelected)="openProfile($event)" />
               <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
               <div class="table-wrap">
                 <p-table [value]="players()" [scrollable]="true" [stripedRows]="true" sortField="position" [sortOrder]="1"
@@ -108,6 +112,9 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
                             } @else {
                               <p-tag [value]="'#' + player.position" severity="secondary" />
                             }
+                          } @else if (column.key === 'name') {
+                            <button type="button" class="player-profile-link" aria-haspopup="dialog"
+                              (click)="openProfile(player)">{{ player.name }}</button>
                           } @else {
                             {{ player[column.key] === '' ? '—' : player[column.key] }}
                           }
@@ -126,12 +133,62 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
           <p class="empty">{{ hasArchive() ? 'No hay torneos fuera del archivo.' : 'Esta tienda todavía no tiene torneos disponibles.' }}</p>
         }
       } @else { <p role="status">Cargando clasificaciones…</p> }
+      <p-dialog header="Perfil del jugador" [modal]="true" [visible]="profile() !== null" (visibleChange)="!$event && closeProfile()"
+        [style]="{ width: 'min(92vw, 52rem)' }" closeAriaLabel="Cerrar perfil">
+        @if (profile(); as player) {
+          <div class="stack">
+            <div>
+              <h2 class="break-word">{{ player.playerName }}</h2>
+              @if (player.playerId) { <p class="subtitle break-word">POP ID: {{ player.playerId }}</p> }
+            </div>
+            <dl class="profile-stats">
+              <div><dt>Torneos</dt><dd>{{ player.tournamentsPlayed }}</dd></div>
+              <div><dt>Puntos totales</dt><dd>{{ player.totalPoints }}</dd></div>
+              <div><dt>Podios</dt><dd>{{ player.podiums }}</dd></div>
+              <div><dt>Winrate</dt><dd>{{ player.winRate }}%</dd></div>
+              <div><dt>W-L-T</dt><dd>{{ player.wins }}–{{ player.losses }}–{{ player.ties }}</dd></div>
+            </dl>
+            <h3 id="player-history-heading">Historial en esta tienda</h3>
+            @if (player.history.length) {
+              <div class="profile-history" role="region" aria-labelledby="player-history-heading" tabindex="0">
+                <table aria-labelledby="player-history-heading">
+                  <thead>
+                    <tr><th scope="col">Torneo</th><th scope="col">Fecha</th><th scope="col">Posición</th>
+                      <th scope="col">Puntos</th><th scope="col">W-L-T</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (entry of player.history; track entry.tournamentId) {
+                      <tr>
+                        <td class="break-word">{{ entry.tournamentName }}
+                          @if (entry.season) { <div><p-tag severity="info" [value]="entry.season" /></div> }
+                          @if (entry.archived) { <div><p-tag severity="secondary" value="Archivado" /></div> }
+                        </td>
+                        <td>{{ entry.date ? (entry.date | date:'mediumDate':'UTC') : '—' }}</td>
+                        <td>#{{ entry.rank }}</td><td>{{ entry.points }}</td>
+                        <td>{{ entry.wins }}–{{ entry.losses }}–{{ entry.ties }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else { <p class="empty">No hay resultados de este jugador en la tienda.</p> }
+          </div>
+        }
+      </p-dialog>
     </div>
   `,
   styles: `
     .access-panel { max-width: 520px; }
     .access-panel a { justify-self: start; }
     .swipe-hint { display: none; color: var(--muted); font-size: .82rem; }
+    .profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 12px; margin: 0; }
+    .profile-stats div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .profile-stats dt { color: var(--muted); font-size: .82rem; }
+    .profile-stats dd { margin: 4px 0 0; font-size: 1.2rem; font-weight: 700; }
+    .profile-history { overflow: auto; }
+    .profile-history table { border-collapse: collapse; min-width: 31rem; width: 100%; }
+    .profile-history :is(th, td) { text-align: start; padding: 8px; border-bottom: 1px solid var(--line); }
+    .profile-history td:not(:first-child) { white-space: nowrap; }
     @media (max-width: 940px) { .swipe-hint { display: block; } }
     @media (max-width: 560px) {
       th, td { padding-inline: 6px; overflow-wrap: anywhere; }
@@ -151,6 +208,7 @@ export class Standings {
   private previewCode = '';
   readonly support = this.route.snapshot.routeConfig?.path?.startsWith('superadmin') ?? false;
   readonly view = signal<StandingsView | null>(null);
+  readonly profile = signal<ReturnType<typeof playerHistory> | null>(null);
   readonly error = signal('');
   readonly retryable = signal(false);
   readonly id = signal('');
@@ -195,6 +253,7 @@ export class Standings {
   async loadStore(prefetched?: StandingsView) {
     const id = this.id();
     const version = ++this.loadVersion;
+    this.closeProfile();
     this.view.set(null);
     this.error.set('');
     this.retryable.set(false);
@@ -263,6 +322,15 @@ export class Standings {
     this.archiveView.set(archive);
     this.setSearch('');
     this.select(0);
+  }
+
+  openProfile(player: Player) {
+    const view = this.view();
+    if (view) this.profile.set(playerHistory(view.tournaments, player));
+  }
+
+  closeProfile() {
+    this.profile.set(null);
   }
 
   async copyLink(storeId: string) {
