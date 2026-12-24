@@ -81,13 +81,13 @@ import { StoreCardBanner } from '../../shared/store-card-banner';
     </p-dialog>
   `,
   styles: `
-    .hero { color: white; background: radial-gradient(ellipse at 85% 35%, var(--blue) 0, transparent 65%), var(--ink); overflow: hidden; }
+    .hero { color: white; background: radial-gradient(ellipse at 85% 35%, var(--brand-blue) 0, transparent 65%), var(--brand-navy); overflow: hidden; }
     .hero-layout { min-height: 360px; padding-block: 54px; display: grid; grid-template-columns: 1.3fr 1fr; align-items: center; gap: 18px; }
     .hero .eyebrow { color: #a9c8ff; }
     h1 { margin-block: 12px; font-size: clamp(2.7rem, 6vw, 5rem); line-height: .98; letter-spacing: -.065em; }
     h1 em { color: var(--gold); font-style: normal; }
     .hero-copy { color: #d4dff0; max-width: 47ch; margin-bottom: 22px; }
-    .hero a { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+    .hero a { background: var(--gold); border-color: var(--gold); color: var(--brand-navy); }
     .hero a:hover { background: var(--gold-soft); border-color: var(--gold-soft); }
     .hero a:focus-visible { outline-color: var(--gold); }
     .emblem { width: min(100%, 290px); aspect-ratio: 1; justify-self: center; border-radius: 50%; display: grid; place-items: center; border: 1px solid #ffffff33; box-shadow: 0 0 0 24px #ffffff09, 0 0 0 55px #ffffff09; }
