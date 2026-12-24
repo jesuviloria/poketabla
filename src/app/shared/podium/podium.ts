@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, output } from '@angular/core';
 import { Player } from '../../core/models';
 
 @Component({
@@ -11,7 +11,7 @@ import { Player } from '../../core/models';
           <li class="podium-place" [attr.data-place]="player.position">
             <span class="rank">{{ player.position }}</span>
             <span class="medal">{{ medals[player.position - 1] }}</span>
-            <strong>{{ player.name }}</strong>
+            <button type="button" class="player-profile-link" aria-haspopup="dialog" (click)="playerSelected.emit(player)">{{ player.name }}</button>
             <span class="podium-points">{{ player.points }} pts</span>
           </li>
         }
@@ -33,7 +33,7 @@ import { Player } from '../../core/models';
     .podium-place[data-place="1"] { grid-column: 2; border-bottom: 36px solid var(--metal-base); }
     .podium-place[data-place="2"] { grid-column: 1; margin-top: 13px; border-bottom: 23px solid var(--metal-base); }
     .podium-place[data-place="3"] { grid-column: 3; margin-top: 23px; border-bottom: 13px solid var(--metal-base); }
-    .podium-place strong { font-size: clamp(.78rem, 2.3vw, 1.05rem); overflow-wrap: anywhere; }
+    .player-profile-link { font-size: clamp(.78rem, 2.3vw, 1.05rem); }
     .rank { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center;
       font-weight: 800; font-size: .8rem; background: var(--metal-base); color: var(--metal-ink); }
     .medal { font-weight: 800; font-size: .75rem; }
@@ -42,5 +42,6 @@ import { Player } from '../../core/models';
 })
 export class Podium {
   readonly players = input.required<readonly Player[]>();
+  readonly playerSelected = output<Player>();
   readonly medals = ['Oro', 'Plata', 'Bronce'];
 }
