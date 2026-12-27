@@ -16,6 +16,7 @@ import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
 import { Player, StandingsView, Store } from '../../core/models';
 import { savedStoreCode } from '../../core/store-code';
+import { buildLeagueStandings } from '../../shared/league-standings';
 import { fold } from '../../shared/normalize-text';
 import { playerHistory } from '../../shared/player-history';
 import { downloadPng } from '../../shared/png-download';
@@ -70,7 +71,55 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
               (click)="changeArchiveView(true)">Archivo histórico</button>
           </div>
         }
-        @if (selectedTournament(); as tournament) {
+        @if (visibleTournaments().length) {
+          <div class="form-grid">
+            <div class="field">
+              <label for="standing-season">Temporada</label>
+              <p-select inputId="standing-season" [options]="seasonOptions()" optionLabel="label" optionValue="value"
+                [ngModel]="season()" (ngModelChange)="changeSeason($event)" appendTo="body" />
+            </div>
+            <div class="field">
+              <label for="standing-tournament">Clasificación</label>
+              <p-select inputId="standing-tournament" [options]="tournamentOptions()" optionLabel="label" optionValue="index"
+                [ngModel]="selected()" (ngModelChange)="select($event)" appendTo="body" />
+            </div>
+          </div>
+        }
+        @if (showLeague()) {
+          <section class="panel stack" aria-labelledby="league-title">
+            <h2 id="league-title">Ranking acumulado de liga</h2>
+            <p class="subtitle">{{ season() || 'Sin temporada' }} · Puntos sumados entre las fechas de esta temporada en la vista actual.</p>
+            @if (leaguePlayers().length) {
+              <pt-podium title="Podio de la liga" [players]="leaguePodium()" (playerSelected)="openProfile($event)" />
+              <div class="table-wrap">
+                <p-table [value]="leaguePlayers()" [stripedRows]="true" [scrollable]="true"
+                  [tableStyle]="{ 'min-width': '42rem' }"
+                  [pt]="{ tableContainer: { role: 'region', 'aria-label': 'Ranking acumulado de liga', tabindex: 0 } }">
+                  <ng-template #header>
+                    <tr><th scope="col">Posición</th><th scope="col">Jugador</th><th scope="col">Puntos</th>
+                      <th scope="col">Fechas</th><th scope="col">V-D-E</th><th scope="col">Puntos por fecha</th></tr>
+                  </ng-template>
+                  <ng-template #body let-player>
+                    <tr><td>{{ player.position }}</td>
+                      <td><button type="button" class="player-profile-link" aria-haspopup="dialog"
+                        (click)="openProfile(player)">{{ player.name }}</button></td>
+                      <td>{{ player.points }}</td><td>{{ player.tournamentsPlayed }}</td>
+                      <td>{{ player.wins }}–{{ player.losses }}–{{ player.ties }}</td>
+                      <td>
+                        @for (entry of player.breakdown; track entry.tournamentId) {
+                          <div><button type="button" class="player-profile-link" (click)="selectDate(entry.tournamentId)">
+                            {{ entry.tournamentName }}</button>
+                            @if (entry.date) { · {{ entry.date | date:'mediumDate' }} }
+                            · #{{ entry.rank }} · {{ entry.points }} pts</div>
+                        }
+                      </td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            } @else { <p class="empty">Todavía no hay resultados para acumular en esta temporada.</p> }
+          </section>
+        } @else if (selectedTournament(); as tournament) {
           <section class="panel stack" aria-label="Clasificación">
             @if (tournament.season || tournament.date) {
               <div class="row">
@@ -79,11 +128,6 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
               </div>
             }
             <div class="form-grid">
-              <div class="field">
-                <label for="standing-tournament">Torneo</label>
-                <p-select inputId="standing-tournament" [options]="tournamentOptions()" optionLabel="label" optionValue="index"
-                  [ngModel]="selected()" (ngModelChange)="select($event)" appendTo="body" />
-              </div>
               @if (tournament.players.length) {
                 <div class="field">
                   <label for="player-search">Buscar jugador</label>
@@ -93,7 +137,7 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
               }
             </div>
             @if (tournament.players.length) {
-              <pt-podium [players]="podium()" (playerSelected)="openProfile($event)" />
+              @if (podium().length) { <pt-podium [players]="podium()" (playerSelected)="openProfile($event)" /> }
               <p class="swipe-hint" id="standings-swipe-hint">Desliza la tabla para ver más estadísticas <span aria-hidden="true">→</span></p>
               <div class="table-wrap">
                 <p-table [value]="players()" [scrollable]="true" [stripedRows]="true" sortField="position" [sortOrder]="1"
@@ -135,7 +179,7 @@ import { tournamentsInArchiveView } from '../../shared/tournament-archive';
             } @else { <p class="empty">Todavía no hay resultados en este torneo.</p> }
           </section>
         } @else {
-          <p class="empty">{{ hasArchive() ? 'No hay torneos fuera del archivo.' : 'Esta tienda todavía no tiene torneos disponibles.' }}</p>
+          <p class="empty">{{ archiveView() ? 'No hay torneos en el archivo.' : 'Esta tienda todavía no tiene torneos activos disponibles.' }}</p>
         }
       } @else { <p role="status">Cargando clasificaciones…</p> }
       <p-dialog header="Perfil del jugador" [modal]="true" [visible]="profile() !== null" (visibleChange)="!$event && closeProfile()"
@@ -221,22 +265,32 @@ export class Standings {
   readonly accessMessage = signal('');
   readonly storeName = signal('');
   readonly selected = signal(0);
+  readonly season = signal('');
   readonly archiveView = signal(false);
   readonly hasArchive = computed(() => this.view()?.tournaments.some((tournament) => tournament.archived === true) ?? false);
   readonly visibleTournaments = computed(() => tournamentsInArchiveView(this.view()?.tournaments ?? [], this.archiveView()));
-  readonly selectedTournament = computed(() => this.visibleTournaments()[this.selected()]);
+  readonly seasonOptions = computed(() => [...new Set(this.visibleTournaments().map((t) => t.season ?? ''))]
+    .map((value) => ({ value, label: value || 'Sin temporada' })));
+  readonly seasonTournaments = computed(() => this.visibleTournaments().filter((t) => (t.season ?? '') === this.season()));
+  readonly selectedTournament = computed(() => this.seasonTournaments()[this.selected()]);
+  readonly showLeague = computed(() => this.selected() === -1 && this.seasonTournaments().length > 0);
+  readonly leaguePlayers = computed(() => this.showLeague() ? buildLeagueStandings(this.seasonTournaments()) : []);
+  readonly leaguePodium = computed(() => this.leaguePlayers().slice(0, 3));
   readonly hasResults = computed(() => Boolean(this.selectedTournament()?.players.length));
   readonly search = signal('');
   readonly locationLabel = locationLabel;
-  readonly tournamentOptions = computed(() => this.visibleTournaments().map((tournament, index) => ({
-    label: tournament.name + (tournament.active ? '' : ' (inactivo)'), index
-  })));
+  readonly tournamentOptions = computed(() => [
+    { label: 'Ranking acumulado de liga', index: -1 },
+    ...this.seasonTournaments().map((tournament, index) => ({
+      label: [tournament.name, tournament.date].filter(Boolean).join(' · ') + (tournament.active ? '' : ' (inactivo)'), index
+    }))
+  ]);
   readonly players = computed(() => {
     const query = fold(this.search().trim());
     return this.selectedTournament()?.players
       .filter((player) => fold(player.name).includes(query)) ?? [];
   });
-  readonly podium = computed(() => this.selectedTournament()?.players.slice(0, 3) ?? []);
+  readonly podium = computed(() => this.selectedTournament()?.players.filter((player) => player.position <= 3).slice(0, 3) ?? []);
   readonly columns: { key: keyof Player; label: string }[] = [
     { key: 'position', label: 'Posición' }, { key: 'name', label: 'Jugador' }, { key: 'points', label: 'Puntos' },
     { key: 'wins', label: 'Victorias' }, { key: 'ties', label: 'Empates' },
@@ -319,14 +373,26 @@ export class Standings {
     const tournamentId = this.route.snapshot.queryParamMap.get('torneo');
     const requested = view.tournaments.find((tournament) => tournament.id === tournamentId);
     this.archiveView.set(requested?.archived === true);
-    this.select(Math.max(0, this.visibleTournaments().findIndex((tournament) => tournament.id === tournamentId)));
+    this.changeSeason(requested ? requested.season ?? '' : this.seasonOptions()[0]?.value ?? '');
+    this.selectDate(tournamentId);
   }
 
   changeArchiveView(archive: boolean) {
     if (archive === this.archiveView()) return;
     this.archiveView.set(archive);
     this.setSearch('');
+    this.changeSeason(this.seasonOptions()[0]?.value ?? '');
+  }
+
+  changeSeason(season: string) {
+    this.season.set(season);
+    this.setSearch('');
     this.select(0);
+  }
+
+  selectDate(tournamentId: string | null) {
+    const index = this.seasonTournaments().findIndex((tournament) => tournament.id === tournamentId);
+    if (index >= 0) this.select(index);
   }
 
   openProfile(player: Player) {

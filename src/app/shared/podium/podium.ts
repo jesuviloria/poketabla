@@ -5,9 +5,9 @@ import { Player } from '../../core/models';
   selector: 'pt-podium',
   template: `
     <section class="podium" aria-labelledby="podium-title">
-      <h2 id="podium-title"><i class="pi pi-trophy" aria-hidden="true"></i> Podio del torneo</h2>
+      <h2 id="podium-title"><i class="pi pi-trophy" aria-hidden="true"></i> {{ title() }}</h2>
       <ol class="podium-places">
-        @for (player of players(); track player.position) {
+        @for (player of players(); track player) {
           <li class="podium-place" [attr.data-place]="player.position">
             <span class="rank">{{ player.position }}</span>
             <span class="medal">{{ medals[player.position - 1] }}</span>
@@ -42,6 +42,7 @@ import { Player } from '../../core/models';
 })
 export class Podium {
   readonly players = input.required<readonly Player[]>();
+  readonly title = input('Podio del torneo');
   readonly playerSelected = output<Player>();
   readonly medals = ['Oro', 'Plata', 'Bronce'];
 }

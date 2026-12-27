@@ -45,7 +45,8 @@ const auditActions = new Map([
   ['user.delete', 'Eliminación de cuenta'],
   ['standings.upload', 'Carga de clasificación'],
   ['store.card_image.update', 'Cambio de imagen de tarjeta'],
-  ['store.card_image.delete', 'Restauración de imagen de tarjeta']
+  ['store.card_image.delete', 'Restauración de imagen de tarjeta'],
+  ['store.scoring.update', 'Cambio del sistema de puntos']
 ]);
 const auditTargets = new Map([['store', 'Tienda'], ['user', 'Usuario'], ['tournament', 'Torneo']]);
 
