@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth.service';
-import { StandingsView } from './models';
+import { ScoringConfig, StandingsView } from './models';
 import { clearStoreCode, savedStoreCode } from './store-code';
 
 @Injectable({ providedIn: 'root' })
@@ -27,6 +27,10 @@ export class ApiService {
       this.auth.recoverSession(error, user);
       throw error;
     }
+  }
+
+  updateStoreScoring(config: ScoringConfig) {
+    return this.request<ScoringConfig>('PUT', '/store/scoring', config);
   }
 
   async downloadExcelTemplate() {

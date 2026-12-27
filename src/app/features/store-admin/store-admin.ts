@@ -17,7 +17,7 @@ import { map } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../core/http-error';
-import { AuditPlayer, StorePanel, Tournament, Upload } from '../../core/models';
+import { AuditPlayer, ScoringConfig, StorePanel, Tournament, Upload } from '../../core/models';
 import { StoreCardBanner } from '../../shared/store-card-banner';
 import { copyStoreLink } from '../../shared/store-link';
 import { StoreQr } from '../../shared/store-qr';
@@ -82,6 +82,8 @@ export class StoreAdmin {
   readonly decklistPlayer = signal<AuditPlayer | null>(null);
   decklist = '';
   readonly bannerFeedback = signal<Feedback | null>(null);
+  readonly scoringFeedback = signal<Feedback | null>(null);
+  readonly placementScoring = computed(() => this.panel()?.store.scoringConfig?.mode === 'placement');
   readonly bannerFile = signal<File | null>(null);
   readonly file = signal<File | null>(null);
   editing: { id?: string; name: string; active: boolean; season: string; date: string } =
@@ -90,6 +92,7 @@ export class StoreAdmin {
   uploadSeason = '';
   uploadDate = '';
   mode: Upload['mode'] = 'replace';
+  scoring: ScoringConfig = { mode: 'standard', tiers: [], participationPoints: 0 };
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -103,6 +106,7 @@ export class StoreAdmin {
       this.uploadFeedback.set(null);
       this.clearResults();
       this.bannerFeedback.set(null);
+      this.scoringFeedback.set(null);
       this.bannerFile.set(null);
       this.selectedTournamentId = '';
       this.uploadSeason = '';
@@ -117,9 +121,34 @@ export class StoreAdmin {
   private async load(revision: number) {
     const data = await this.api.request<StorePanel>('GET', this.endpoint);
     if (revision !== this.revision) return false;
+    if (!this.panel()) this.scoring = structuredClone(data.store.scoringConfig ??
+      { mode: 'standard', tiers: [], participationPoints: 0 });
     this.panel.set(data);
     if (!this.selectedTournamentId) this.selectedTournamentId = data.tournaments[0]?.id ?? '';
     return true;
+  }
+
+  usePlacementTemplate() {
+    this.scoring = { mode: 'placement', participationPoints: 1, tiers: [
+      { from: 1, to: 1, points: 5 }, { from: 2, to: 2, points: 4 },
+      { from: 3, to: 3, points: 3 }, { from: 4, to: 8, points: 2 }
+    ] };
+  }
+
+  addScoringTier() {
+    const next = Math.max(0, ...this.scoring.tiers.map((tier) => tier.to)) + 1;
+    this.scoring.tiers.push({ from: next, to: next, points: 0 });
+  }
+
+  saveScoring() {
+    void this.run(async (revision) => {
+      const config = await this.api.updateStoreScoring(this.scoring);
+      if (revision !== this.revision) return;
+      this.scoring = structuredClone(config);
+      this.panel.update((data) => data && { ...data, store: { ...data.store, scoringConfig: config } });
+      if (config.mode === 'placement') this.mode = 'replace';
+      return 'Sistema de puntos guardado.';
+    }, this.scoringFeedback);
   }
 
   edit(tournament?: Tournament) {
@@ -305,7 +334,7 @@ export class StoreAdmin {
     if (!file || !tournament) return;
     void this.run(async (revision) => {
       const body = new FormData();
-      body.set('mode', this.mode);
+      body.set('mode', this.placementScoring() ? 'replace' : this.mode);
       body.set('file', file);
       const season = this.uploadSeason.trim();
       if (season) body.set('season', season);

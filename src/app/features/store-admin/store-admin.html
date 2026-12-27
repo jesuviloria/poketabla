@@ -53,6 +53,56 @@
           <strong>{{ data.store.name }}</strong>
         </pt-store-card-banner>
       </section>
+      <section class="panel stack" aria-labelledby="scoring-title">
+        <h2 id="scoring-title">Sistema de puntos de la tienda</h2>
+        <p>El sistema elegido se aplica a las próximas importaciones. No cambia los resultados ya publicados.</p>
+        <form class="stack" (ngSubmit)="saveScoring()" #scoringForm="ngForm">
+          <div class="field">
+            <label for="scoring-mode">Modo de puntuación</label>
+            <select id="scoring-mode" name="scoringMode" [(ngModel)]="scoring.mode" [disabled]="busy()">
+              <option value="standard">Estándar (Play! Pokémon / Excel)</option>
+              <option value="placement">Por posición (Liga personalizada)</option>
+            </select>
+          </div>
+          @if (scoring.mode === 'placement') {
+            <div><p-button type="button" label="Usar plantilla 5-4-3-2-1" [outlined]="true"
+              [disabled]="busy()" (onClick)="usePlacementTemplate()" /></div>
+            @for (tier of scoring.tiers; track tier; let i = $index) {
+              <fieldset class="form-grid">
+                <legend>Tramo {{ i + 1 }}</legend>
+                <div class="field">
+                  <label [for]="'scoring-from-' + i">Desde</label>
+                  <input pInputText type="number" [id]="'scoring-from-' + i" [name]="'from-' + i"
+                    [(ngModel)]="tier.from" min="1" max="5000" step="1" required [disabled]="busy()" />
+                </div>
+                <div class="field">
+                  <label [for]="'scoring-to-' + i">Hasta</label>
+                  <input pInputText type="number" [id]="'scoring-to-' + i" [name]="'to-' + i"
+                    [(ngModel)]="tier.to" [min]="tier.from" max="5000" step="1" required [disabled]="busy()" />
+                </div>
+                <div class="field">
+                  <label [for]="'scoring-points-' + i">Puntos</label>
+                  <input pInputText type="number" [id]="'scoring-points-' + i" [name]="'points-' + i"
+                    [(ngModel)]="tier.points" min="0" max="1000000" step="1" required [disabled]="busy()" />
+                </div>
+                <div><p-button type="button" label="Quitar tramo" severity="secondary"
+                  [disabled]="busy()" (onClick)="scoring.tiers.splice(i, 1)" /></div>
+              </fieldset>
+            }
+            <div><p-button type="button" label="Añadir tramo" [outlined]="true" [disabled]="busy() || scoring.tiers.length >= 100"
+              (onClick)="addScoringTier()" /></div>
+            <div class="field">
+              <label for="participation-points">Puntos por participar (fuera de tramos)</label>
+              <input pInputText type="number" id="participation-points" name="participationPoints"
+                [(ngModel)]="scoring.participationPoints" min="0" max="1000000" step="1" required [disabled]="busy()" />
+            </div>
+          }
+          <div><p-button type="submit" label="Guardar sistema de puntos" [disabled]="busy() || scoringForm.invalid" /></div>
+          @if (scoringFeedback(); as feedback) {
+            <p [class]="feedback.error ? 'error' : 'status'" [attr.role]="feedback.error ? 'alert' : 'status'">{{ feedback.message }}</p>
+          }
+        </form>
+      </section>
     }
     <div class="grid">
       <section class="panel stack">
@@ -131,9 +181,12 @@
             </div>
             <div class="field">
               <label id="upload-mode-label" for="upload-mode">Modo de actualización</label>
-              <p-select inputId="upload-mode" name="mode" [(ngModel)]="mode" [options]="modes"
-                ariaLabelledBy="upload-mode-label" optionLabel="label" optionValue="value" appendTo="body" [disabled]="busy()" />
-              <small>{{ mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
+              <p-select inputId="upload-mode" name="mode" [ngModel]="placementScoring() ? 'replace' : mode"
+                (ngModelChange)="mode = $event" [options]="modes"
+                ariaLabelledBy="upload-mode-label" optionLabel="label" optionValue="value" appendTo="body"
+                [disabled]="busy() || placementScoring()" />
+              <small>{{ placementScoring() ? 'La liga por posición requiere el resultado completo de la fecha; los puntos se acumulan entre fechas de la temporada.'
+                : mode === 'replace' ? 'La tabla quedará solo con los jugadores del archivo.' : 'Se sumarán puntos y resultados por POP ID o nombre.' }}</small>
             </div>
             <div class="file-picker">
               <p id="file-help">En Excel o CSV, coloca los encabezados entre las primeras 10 filas con contenido. La plantilla incluye <strong>Jugador</strong>, <strong>Puntos</strong> y <strong>Decklist</strong> (opcional). Para TOM también puedes subir el archivo .tdf directamente.</p>

@@ -1,7 +1,9 @@
 export interface StoreLocation { city: string; country?: string; countryCode?: string; state?: string; stateCode?: string; place?: string; }
 export interface LocationOption { name: string; code: string; }
-export interface Store extends StoreLocation { id: string; name: string; tournamentCount: number; cardImage: string; }
-export interface ManagedStore extends StoreLocation { id: string; name: string; code: string; active: boolean; cardImage?: string; }
+export interface ScoringTier { from: number; to: number; points: number; }
+export interface ScoringConfig { mode: 'standard' | 'placement'; tiers: ScoringTier[]; participationPoints: number; }
+export interface Store extends StoreLocation { id: string; name: string; tournamentCount: number; cardImage: string; scoringConfig?: ScoringConfig; }
+export interface ManagedStore extends StoreLocation { id: string; name: string; code: string; active: boolean; cardImage?: string; scoringConfig?: ScoringConfig; }
 export interface User {
   id: string; name: string; email: string; active: boolean;
   role: 'SUPER_ADMIN' | 'STORE_ADMIN'; storeId?: string;
